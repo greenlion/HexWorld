@@ -94,17 +94,23 @@ COMMIT;
 
 
 def serve(port):
-    name, digest, pixels = export()
-    source = "fixture" if name == "fixture.tif" else "aster"
+    name, digest, pixels = "lidar only", "", b""
+    source = None
+    if sql(b"SELECT to_regclass('hexearth.source');").strip():
+        name, digest, pixels = export()
+        source = "fixture" if name == "fixture.tif" else "aster"
     import lidar
-    native = lidar.snapshot(sql, psql()) if source == "aster" else None
+    native = lidar.snapshot(sql, psql()) if source != "fixture" else None
+    if not source and not native:
+        raise RuntimeError("Import USGS lidar or ASTER before serving")
     native_attr = ""
     slabs = {}
     if native:
         native_attr = f' data-lidar="{native.stem}"'
         slabs = {f"/api/3dep/{native.stem}/{i}.f32": i for i in range(lidar.HEIGHT // lidar.BLOCK)}
     page = (ROOT / "rim/dist/index.html").read_bytes()
-    page = page.replace(b"<script>", f'<script data-terrain="{source}"{native_attr}>'.encode(), 1)
+    terrain_attr = f' data-terrain="{source}"' if source else ""
+    page = page.replace(b"<script>", f'<script{terrain_attr}{native_attr}>'.encode(), 1)
     etag = '"' + hashlib.sha256(pixels).hexdigest() + '"'
 
     class Viewer(BaseHTTPRequestHandler):
@@ -122,7 +128,7 @@ def serve(port):
                 return
             if path in ("/", "/index.html"):
                 body, mime = page, "text/html; charset=utf-8"
-            elif path == URL:
+            elif path == URL and source:
                 body, mime = pixels, "image/tiff"
             else:
                 return self.send_error(404)
@@ -140,7 +146,7 @@ def serve(port):
             if not cached:
                 self.wfile.write(body)
 
-    with ThreadingHTTPServer(("127.0.0.1", port), Viewer) as server:
+    with ThreadingHTTPServer((os.getenv("HEXEARTH_BIND", "127.0.0.1"), port), Viewer) as server:
         print(f"http://127.0.0.1:{port}/", name, digest, flush=True)
         server.serve_forever()
 

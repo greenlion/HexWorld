@@ -1,0 +1,60 @@
+name: hexearth
+services:
+  lan:
+    profiles: [lan]
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    network_mode: host
+    user: "101:101"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    volumes:
+      - ./deploy/lan-nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+  db:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hexearth
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    volumes:
+      - raster:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "hexearth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  web:
+    build:
+      context: .
+      dockerfile: deploy/local.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: hexearth
+      HEXEARTH_BIND: 0.0.0.0
+    secrets: [db-password]
+    volumes:
+      - ./.terrain/3dep:/app/.terrain/3dep
+    ports:
+      - "127.0.0.1:8126:8126"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8126/"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5m
+volumes:
+  raster:
+secrets:
+  db-password:
+    file: ./.terrain/db-password

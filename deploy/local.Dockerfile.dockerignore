@@ -1,0 +1,6 @@
+*
+!backend/*.py
+!data/3dep.json
+!rim/dist/index.html
+!work/check3.js
+!deploy/local.sh

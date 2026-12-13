@@ -17,7 +17,7 @@ Open http://127.0.0.1:8126/ and wait for **USGS 3DEP 1 m · PostGIS**. Edits are
 
 ## Native USGS elevation
 
-The [USGS 3DEP one-metre DEM](https://data.usgs.gov/datacatalog/data/USGS%3A77ae0551-c61e-4979-aedd-d797abdcde0e) covers the playable area and its full camera square. The server uses ASTER for background elevation and to support the original viewer. Install ASTER first on a new database using the steps below. With the same database selected and the GDAL Python bindings, NumPy, Python 3.11+, raster2pgsql and curl installed, run from the repository root.
+The [USGS 3DEP one-metre DEM](https://data.usgs.gov/datacatalog/data/USGS%3A77ae0551-c61e-4979-aedd-d797abdcde0e) covers the playable area and its full camera square. The server uses ASTER for background elevation and to support the original viewer. The [Docker Compose setup](../README.md#local-docker-deployment) runs without ASTER. For optional ASTER coverage use the import steps below. With the same database selected and the GDAL Python bindings, NumPy, Python 3.11+, raster2pgsql and curl installed, run from the repository root.
 
 ```sh
 python3 -B backend/lidar.py --download --import-db

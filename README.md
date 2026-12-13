@@ -2,6 +2,42 @@
 
 HexWorld contains the HexEarth browser prototype. Explore the Grand Canyon's South Rim or choose a location anywhere on Earth. The 3D viewer renders a two-kilometre square of editable one-metre hexes around the camera, with coarser terrain out to the horizon.
 
+## Local Docker deployment
+
+From the repository root with Docker Engine and Compose installed, run
+
+```sh
+mkdir -p .terrain/3dep
+(umask 077 && (test -s .terrain/db-password || openssl rand -hex 32 > .terrain/db-password))
+python3 work/build.py
+sudo docker compose up -d --build
+sudo docker compose ps
+```
+
+Open [HexEarth on localhost](http://127.0.0.1:8126/) once the web service is healthy.
+First startup downloads and checks six USGS files, imports the one-metre grid
+into PostGIS and verifies the export. Follow progress with
+`sudo docker compose logs -f web`. The browser downloads 184 MiB of lidar.
+This setup uses online or labeled fallback elevation beyond lidar coverage.
+The original ASTER file is optional. See [backend instructions](backend/README.md).
+
+PostgreSQL is private to Docker. Keep the ignored password file with the
+database volume. Both containers restart automatically unless stopped.
+Use `sudo docker compose stop` and `sudo docker compose start` to pause and resume.
+After source changes, repeat the build and Compose up commands above.
+
+### Optional LAN access
+
+Run `sudo docker compose --profile lan up -d` to start the Nginx proxy at
+[192.168.0.164:8126](http://192.168.0.164:8126/). It accepts HTTP requests from
+192.168.0.0/24 without a login. Localhost remains available and uses separate
+browser storage. PostgreSQL has no published port.
+
+Use `sudo docker compose --profile lan stop lan` to disable LAN access.
+Include `--profile lan` when stopping or starting the whole stack with the proxy.
+If the host address changes, update the listen address in
+`deploy/lan-nginx.conf` and run `sudo docker compose --profile lan restart lan`.
+
 ## Run the viewer
 
 The built viewer is included. From the repository root, run
