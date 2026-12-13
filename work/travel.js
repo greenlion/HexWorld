@@ -31,7 +31,7 @@ function followPosition(x,z,force=false){
 }
 async function loadArea(next){
  const [near,far,roads]=await Promise.allSettled([
-   elevationTiles(13,2110,next),elevationTiles(9,41200,next),fetchFeatures(next),horizonWater(next)
+   elevationTiles(13,2110,next),horizonTerrain(next),fetchFeatures(next),horizonWater(next)
  ]);
  if(destination!==next)return;
  destination=null;

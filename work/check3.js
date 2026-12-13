@@ -175,11 +175,13 @@ function backgroundHeight(x,z){
    const dx=x-area.x,dz=z-area.z;
    d=max(abs(dx),abs(dz));
    if(!dem)return (regional||demo)(x,z);
-   if(d<=2100)return dem(x,z);
-   const nearby=dem(area.x+dx*2100/d,area.z+dz*2100/d);
-   if(!regional)return nearby;
-   const t=clamp((d-2100)/900,0,1);
-   return mix(nearby,regional(x,z),t*t*(3-2*t))
+   // Blend only where both DEMs cover the actual sample position. The old
+   // transition smeared the 2.1 km edge out over the next 900 metres.
+   if(!regional&&d>2100)return dem(area.x+dx*2100/d,area.z+dz*2100/d);
+   if(!regional||d<=1800)return dem(x,z);
+   if(d>=2100)return regional(x,z);
+   const t=(d-1800)/300;
+   return mix(dem(x,z),regional(x,z),t*t*(3-2*t))
  }
  if(d<=1000)return height(x,z);
  let far;
@@ -213,7 +215,13 @@ async function elevationTiles(base,radius,center=area){
  const width=right-left+1,tiles=[],jobs=[];
  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){
    const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+zoom+'/'+((i%world+world)%world)+'/'+j+'.png';
-   jobs.push(cachedTile(url,()=>pixels(url,256)).then(data=>tiles[(j-top)*width+i-left]=data))
+   jobs.push(cachedTile(url,async()=>{
+     try{return await pixels(url,256)}
+     catch(error){
+       if(error.name!=='TimeoutError'&&error.name!=='AbortError'&&error.name!=='TypeError')throw error;
+       return pixels(url,256)
+     }
+   }).then(data=>tiles[(j-top)*width+i-left]=data))
  }
  await Promise.all(jobs);
  const lookup=grid(width*256,(bottom-top+1)*256,(i,j)=>{
@@ -221,6 +229,7 @@ async function elevationTiles(base,radius,center=area){
    return data[k]*256+data[k+1]+data[k+2]/256-32768
  });
  const sample=(x,z)=>lookup(tx(x)-left*256,ty(z)-top*256);
+ sample.zoom=zoom;
  const h=sample(center.x,center.z);
  if(!(h>=-11000&&h<=9000)||center.rim&&abs(h-2160)>=(base===9?300:160))throw Error('Invalid elevation');
  return sample
@@ -229,7 +238,35 @@ async function terrain(){
  const sample=await elevationTiles(13,atRim?1010:2110);
  if(!aster)dem=atRim?(x,y)=>sample(clamp(x,-1000,1000),clamp(y,-1000,1000)):sample
 }
-async function region(){regional=await elevationTiles(9,41200)}
+async function horizonTerrain(center){
+ try{return await elevationTiles(9,41200,center)}
+ catch(error){
+   if(center.rim||abs(lat-center.z/my)+41200/my>mercatorLimit)throw error;
+   // A coarser real DEM is preferable to stretching the last near sample.
+   return elevationTiles(8,41200,center)
+ }
+}
+async function region(){regional=await horizonTerrain(area)}
+
+// On slow GPUs the first few million hex faces can stall image decoding
+// past the download deadline. Draw the inexpensive rings while loading.
+let previewTerrain=false;
+function finishPreview(){
+ if(!previewTerrain)return;
+ previewTerrain=false;
+ window.redrawLabels?.()
+}
+function beginLoads(jobs){
+ const tasks=jobs.map(job=>job().catch(e=>console.warn(job.name,e)).finally(()=>{
+   loading--;update();if(!loading)followPosition(focusX,focusZ)
+ }));
+ if(previewTerrain){
+   const timeout=setTimeout(finishPreview,6000);
+   Promise.allSettled(tasks.filter((_,i)=>jobs[i]===terrain||jobs[i]===region)).then(()=>{
+     clearTimeout(timeout);finishPreview()
+   })
+ }
+}
 
 // Only the Python viewer sets this attribute. Static and file builds stay offline-capable.
 const backendSource=atRim&&document.currentScript?.dataset?.terrain;
@@ -258,10 +295,11 @@ function update(){
  $('layers').textContent=[d,p,o,regional?'AWS horizon':'Simulated horizon'].join(' • ')+(lidar?'. USGS 3DEP bare-earth lidar covers the full block area at 1 m spacing. Hex centres use bilinear sampling and block tops round to whole metres. Beyond this area the terrain blends into '+(aster|| (dem?'AWS terrain':'the background terrain'))+'.':(aster?'. ASTER samples are about 30 m apart and interpolated to hex centres.':'.')+(lidarId&&!manualDEM&&!loading?' USGS 1 m data unavailable. Retry online to reload.':''))+' OpenStreetMap provides footprints and routes. Heights without tags, widths without tags, foundations, windows, roofs and bridge clearances are estimated. Intermittent streams appear as dry washes. Tunnels are omitted. Click in Explore to inspect the crosshair or tap a map hex. Trees are estimated. View distance 39 km. Travel extends west to Grand Canyon Village and south to the road bridges. One-metre hexes cover a 2 km square around the camera. Coarser meshes begin beyond that square. Outside the central 2 km imagery square, surface colors are generated. Manually opening an ASTER file overrides the local DEM for this session. 3D uses hollow buildings nearby. The 2D map has separate edits. Map history has '+ops.length+' edits.';
  if(!area.rim){
    const spacing=base=>round(40075017*cos((lat-area.z/my)*Math.PI/180)/(256*2**tileZoom(base)));
-   const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+spacing(9)+' m grid':'Simulated elevation';
-   $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
+   const farSpacing=regional?.zoom!=null?round(40075017*cos((lat-area.z/my)*Math.PI/180)/(256*2**regional.zoom)):spacing(9);
+   const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+farSpacing+' m grid':'Simulated elevation';
+   $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon ~'+farSpacing+' m':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
    $('layers').textContent=source+'. '+(regional||dem?'Elevations are interpolated to one-metre hexes. ':'Terrain is generated. ')+
-     'The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
+     'Ground shows the sampled terrain elevation before building and editing. Camera shows the viewing height above sea level. The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
  }
  if(!area.rim&&lidar)$('layers').textContent+=' Within South Rim lidar coverage, USGS 3DEP one-metre elevations take precedence and blend into the surrounding terrain at the edge.';
  if(canyonCover(area.x,area.z)>0)$('layers').textContent+=' Canyon rock bands and vegetation are generated from elevation and location.';
@@ -353,10 +391,10 @@ $('undo').onclick=()=>{ops.pop();save()};
 let buttons=[...document.querySelectorAll('nav button')].slice(0,3);
 buttons.forEach((b,i)=>b.onclick=()=>{mode=i;buttons.forEach(t=>t.classList.toggle('on',t===b));$('tip').textContent=['Drag to pan · Click to zoom','Click to excavate · Drag to pan','Click to add rock · Drag to pan'][i];schedule()});
 $('brush').onchange=()=>{if(+$('brush').value===0&&z<6)zoom(12)};
-async function get(url){let res=await fetch(url,{signal:AbortSignal.timeout(18000)});if(!res.ok)throw Error(res.status);return res}
+async function get(url,timeout=18000){let res=await fetch(url,{signal:AbortSignal.timeout(timeout)});if(!res.ok)throw Error(res.status);return res}
 async function pixels(url,w){
- let img=await createImageBitmap(await (await get(url)).blob(),{colorSpaceConversion:'none'});if(img.width!==w||img.height!==w)throw Error('size');
- let c=document.createElement('canvas');c.width=c.height=w;let g=c.getContext('2d');g.drawImage(img,0,0);img.close();return g.getImageData(0,0,w,w).data
+ let img=await createImageBitmap(await (await get(url,w===256?45000:18000)).blob(),{colorSpaceConversion:'none'});if(img.width!==w||img.height!==w)throw Error('size');
+ let c=document.createElement('canvas');c.width=c.height=w;let g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);img.close();return g.getImageData(0,0,w,w).data
 }
 const bounds=[lon-1000/mx,lat-1000/my,lon+1000/mx,lat+1000/my];
 async function imagery(){
@@ -1001,7 +1039,7 @@ function followPosition(x,z,force=false){
 }
 async function loadArea(next){
  const [near,far,roads]=await Promise.allSettled([
-   elevationTiles(13,2110,next),elevationTiles(9,41200,next),fetchFeatures(next),horizonWater(next)
+   elevationTiles(13,2110,next),horizonTerrain(next),fetchFeatures(next),horizonWater(next)
  ]);
  if(destination!==next)return;
  destination=null;
@@ -1014,7 +1052,7 @@ async function loadArea(next){
  update()
 }
 
-function load(){if(loading)return;let jobs=[lidarId&&!lidar&&!manualDEM&&loadLidar,backendSource&&!aster&&postgisTerrain,!regional&&region,!dem&&terrain,atRim&&!photo&&imagery,!atRim&&!mapComplete&&globalFeatures,!area.waterReady&&loadWater].filter(Boolean);loading=jobs.length;update();for(let job of jobs)job().catch(e=>console.warn(job.name,e)).finally(()=>{loading--;update();if(!loading)followPosition(focusX,focusZ)})}
+function load(){if(loading)return;let jobs=[lidarId&&!lidar&&!manualDEM&&loadLidar,backendSource&&!aster&&postgisTerrain,!dem&&terrain,!regional&&region,atRim&&!photo&&imagery,!atRim&&!mapComplete&&globalFeatures,!area.waterReady&&loadWater].filter(Boolean);loading=jobs.length;update();beginLoads(jobs)}
 $('retry').onclick=()=>area.rim?load():followPosition(focusX,focusZ,true);
 function readDEM(buf){
  let v=new DataView(buf),le=v.getUint16(0)===0x4949,u=i=>v.getUint16(i,le),l=i=>v.getUint32(i,le),p=l(4),tags={};
@@ -2138,12 +2176,13 @@ function move(dt){
 function render(){
  followPosition(X,Z);
  updateModels();const eye=viewpoint(),[ex,ey,ez]=eye;
- stream();let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
+ if(previewTerrain){if(!rings.length)buildRings()}else stream();
+ let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
  gl.viewport(0,0,screen.width,screen.height);gl.clear(gl.DEPTH_BUFFER_BIT);
  for(let p of [sky,land,landscape]){
  let u=name=>gl.getUniformLocation(p,name);gl.useProgram(p);gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
  if(p===sky){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,3);continue}
- gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
+ gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),previewTerrain?0:halfSpan);gl.uniform1f(u('datum'),rimElevation);
  gl.uniform2f(u('canyonOrigin'),canyonX,canyonZ);gl.uniform2f(u('canyonScale'),canyonScaleX,canyonScaleZ);
  if(p===landscape){
    bindWater();gl.uniform2f(u('mapCenter'),area.x,area.z);
@@ -2151,14 +2190,14 @@ function render(){
    continue
  }
  gl.uniform2f(u('gridOrigin'),area.x,round(area.z/row));
- drawBlocks(basis,screen.width/screen.height)
+ if(!previewTerrain)drawBlocks(basis,screen.width/screen.height)
  }
- drawArchitecture(eye,basis);
+ if(!previewTerrain)drawArchitecture(eye,basis);
  drawAddresses($('roofs3'),(x,y,z)=>{
    if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-ex,y-ey,z-ez,innerWidth,innerHeight)
  },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,f.floor+f.height+1-ey,z-ez));
  localImagery(X,Z);
- $('coords3').textContent=coordinates(X,Z)+'  /  '+round(Y)+' m';
+ $('coords3').textContent=coordinates(X,Z)+'\nGround '+round(wideHeight(X,Z))+' m · Camera '+round(ey)+' m';
  $('bearing').textContent=['N','NE','E','SE','S','SW','W','NW'][(round(yaw*4/Math.PI)%8+8)%8]+'  '+String((round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
  dirty=false
 }
@@ -2301,5 +2340,6 @@ render();requestAnimationFrame(frame)
 features();
 window.onresize=resize;setupLocations();resize();
 $('addresses').onchange=()=>{schedule();window.redrawLabels?.()};
+previewTerrain=!atRim;
 try{start3D()}catch(error){document.body.classList.add('flat');$('return3').textContent='3D error details';$('tip').textContent=error.message.slice(0,130);$('tip').style.cssText='white-space:normal;max-width:85vw';$('return3').onclick=()=>alert(error.message);console.error(error)}
 load()

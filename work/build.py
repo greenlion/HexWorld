@@ -5,7 +5,7 @@ s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#r
 #world{width:100vw;height:100vh;background:#88bed4}
 .ui{position:fixed;display:flex;align-items:center;gap:6px;padding:6px;background:#102221ed;border:1px solid #ffffff2c;border-radius:14px;box-shadow:0 6px 16px #0002}
 #banner{top:18px;left:18px;padding:15px 18px;display:block}
-#coords3,#bearing{font:11px ui-monospace,monospace;letter-spacing:.6px}
+#coords3{white-space:pre-line}#coords3,#bearing{font:11px ui-monospace,monospace;letter-spacing:.6px}
 #loc{right:18px;top:18px}#bearing,#actions,#note3{left:50%;transform:translateX(-50%)}
 #bearing{top:18px;padding:9px 14px}#actions{bottom:46px}#note3{bottom:118px;padding:7px 14px;font-size:12px;white-space:nowrap}
 #focus{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);text-shadow:0 1px 3px #000;font:28px monospace;pointer-events:none}
@@ -26,12 +26,13 @@ s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#r
 s=s.replace("window.onresize=resize;resize();load()",Path('work/survey.js').read_text()+Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// BUILDINGS',Path('work/structures.js').read_text()+Path('work/architecture.js').read_text()).replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
 features();
 window.onresize=resize;resize();
+previewTerrain=!atRim;
 try{start3D()}catch(error){document.body.classList.add('flat');$('return3').textContent='3D error details';$('tip').textContent=error.message.slice(0,130);$('tip').style.cssText='white-space:normal;max-width:85vw';$('return3').onclick=()=>alert(error.message);console.error(error)}
 load()""")
 s=s.replace('function update(){','function update(){\n window.layerChange?.();').replace("function draw(){","function draw(){if(!document.body.classList.contains('flat')){pending=false;return}")
 s=s.replace('Buildings are solid columns.','3D uses hollow buildings nearby. The 2D map has separate edits. Map history has').replace('Tap in Explore to center and zoom.', 'In 3D, use F to switch between walking and flying. Aim at the crosshair and click to edit. On the 2D map, tap Explore to center and zoom.')
 s=s.replace('function demo(x,y){',Path('work/wide.js').read_text()+'\nfunction demo(x,y){')
-s=s.replace('let jobs=[!dem&&terrain','let jobs=[lidarId&&!lidar&&!manualDEM&&loadLidar,backendSource&&!aster&&postgisTerrain,!regional&&region,!dem&&terrain')
+s=s.replace('let jobs=[!dem&&terrain','let jobs=[lidarId&&!lidar&&!manualDEM&&loadLidar,backendSource&&!aster&&postgisTerrain,!dem&&terrain,!regional&&region')
 s=s.replace('[d,p,o].join',"[d,p,o,regional?'AWS horizon':'Simulated horizon'].join")
 s=s.replace('3D uses hollow buildings nearby.', 'View distance 39 km. Travel extends west to Grand Canyon Village and south to the road bridges. One-metre hexes cover a 2 km square around the camera. Coarser meshes begin beyond that square. Outside the central 2 km imagery square, surface colors are generated. Manually opening an ASTER file overrides the local DEM for this session. 3D uses hollow buildings nearby.')
 s=s.replace("aster?'ASTER GDEM':dem?", "lidar?'USGS 3DEP 1 m · PostGIS':aster|| (dem?").replace("'Simulated elevation',p=", "'Simulated elevation'),p=")
@@ -90,10 +91,11 @@ for tag in ['<p>South Rim ·','<label>Open ASTER','<p>Use the unzipped']:
     s=s.replace(tag,tag.replace('>',' class="rimOnly">'))
 s=s.replace(" $('undo').disabled", """ if(!area.rim){
    const spacing=base=>round(40075017*cos((lat-area.z/my)*Math.PI/180)/(256*2**tileZoom(base)));
-   const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+spacing(9)+' m grid':'Simulated elevation';
-   $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
+   const farSpacing=regional?.zoom!=null?round(40075017*cos((lat-area.z/my)*Math.PI/180)/(256*2**regional.zoom)):spacing(9);
+   const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+farSpacing+' m grid':'Simulated elevation';
+   $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon ~'+farSpacing+' m':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
    $('layers').textContent=source+'. '+(regional||dem?'Elevations are interpolated to one-metre hexes. ':'Terrain is generated. ')+
-     'The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
+     'Ground shows the sampled terrain elevation before building and editing. Camera shows the viewing height above sea level. The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
  }
  if(!area.rim&&lidar)$('layers').textContent+=' Within South Rim lidar coverage, USGS 3DEP one-metre elevations take precedence and blend into the surrounding terrain at the edge.';
  if(canyonCover(area.x,area.z)>0)$('layers').textContent+=' Canyon rock bands and vegetation are generated from elevation and location.';
@@ -103,7 +105,10 @@ s=s.replace(" $('undo').disabled", """ if(!area.rim){
  $('credits').hidden=area.rim&&!area.water;
  if(atRim&&$('file').parentElement)$('file').parentElement.hidden=!area.rim;
  $('undo').disabled""")
-s=s.replace("loading--;update()", "loading--;update();if(!loading)followPosition(focusX,focusZ)")
+s=s[:s.index("for(let job of jobs)",s.index("function load(){"))]+"beginLoads(jobs)}"+s[s.index("\n",s.index("function load(){")):]
+s=s.replace("get(url){let res=await fetch(url,{signal:AbortSignal.timeout(18000)", "get(url,timeout=18000){let res=await fetch(url,{signal:AbortSignal.timeout(timeout)")
+s=s.replace("await (await get(url)).blob()", "await (await get(url,w===256?45000:18000)).blob()")
+s=s.replace("g=c.getContext('2d');g.drawImage(img", "g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img")
 s=s.replace("$('retry').onclick=load", "$('retry').onclick=()=>area.rim?load():followPosition(focusX,focusZ,true)")
 s=s.replace('<canvas id="map"></canvas>', '<canvas id="map"></canvas><div class="roofLabels" id="roofs2"></div>')
 s=s.replace('<b>Map layers</b>', '''<b>Map layers</b><p><label><input type="checkbox" id="addresses" checked> Show building addresses</label></p>

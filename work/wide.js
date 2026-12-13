@@ -78,11 +78,13 @@ function backgroundHeight(x,z){
    const dx=x-area.x,dz=z-area.z;
    d=max(abs(dx),abs(dz));
    if(!dem)return (regional||demo)(x,z);
-   if(d<=2100)return dem(x,z);
-   const nearby=dem(area.x+dx*2100/d,area.z+dz*2100/d);
-   if(!regional)return nearby;
-   const t=clamp((d-2100)/900,0,1);
-   return mix(nearby,regional(x,z),t*t*(3-2*t))
+   // Blend only where both DEMs cover the actual sample position. The old
+   // transition smeared the 2.1 km edge out over the next 900 metres.
+   if(!regional&&d>2100)return dem(area.x+dx*2100/d,area.z+dz*2100/d);
+   if(!regional||d<=1800)return dem(x,z);
+   if(d>=2100)return regional(x,z);
+   const t=(d-1800)/300;
+   return mix(dem(x,z),regional(x,z),t*t*(3-2*t))
  }
  if(d<=1000)return height(x,z);
  let far;
@@ -116,7 +118,13 @@ async function elevationTiles(base,radius,center=area){
  const width=right-left+1,tiles=[],jobs=[];
  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){
    const url='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+zoom+'/'+((i%world+world)%world)+'/'+j+'.png';
-   jobs.push(cachedTile(url,()=>pixels(url,256)).then(data=>tiles[(j-top)*width+i-left]=data))
+   jobs.push(cachedTile(url,async()=>{
+     try{return await pixels(url,256)}
+     catch(error){
+       if(error.name!=='TimeoutError'&&error.name!=='AbortError'&&error.name!=='TypeError')throw error;
+       return pixels(url,256)
+     }
+   }).then(data=>tiles[(j-top)*width+i-left]=data))
  }
  await Promise.all(jobs);
  const lookup=grid(width*256,(bottom-top+1)*256,(i,j)=>{
@@ -124,6 +132,7 @@ async function elevationTiles(base,radius,center=area){
    return data[k]*256+data[k+1]+data[k+2]/256-32768
  });
  const sample=(x,z)=>lookup(tx(x)-left*256,ty(z)-top*256);
+ sample.zoom=zoom;
  const h=sample(center.x,center.z);
  if(!(h>=-11000&&h<=9000)||center.rim&&abs(h-2160)>=(base===9?300:160))throw Error('Invalid elevation');
  return sample
@@ -132,7 +141,35 @@ async function terrain(){
  const sample=await elevationTiles(13,atRim?1010:2110);
  if(!aster)dem=atRim?(x,y)=>sample(clamp(x,-1000,1000),clamp(y,-1000,1000)):sample
 }
-async function region(){regional=await elevationTiles(9,41200)}
+async function horizonTerrain(center){
+ try{return await elevationTiles(9,41200,center)}
+ catch(error){
+   if(center.rim||abs(lat-center.z/my)+41200/my>mercatorLimit)throw error;
+   // A coarser real DEM is preferable to stretching the last near sample.
+   return elevationTiles(8,41200,center)
+ }
+}
+async function region(){regional=await horizonTerrain(area)}
+
+// On slow GPUs the first few million hex faces can stall image decoding
+// past the download deadline. Draw the inexpensive rings while loading.
+let previewTerrain=false;
+function finishPreview(){
+ if(!previewTerrain)return;
+ previewTerrain=false;
+ window.redrawLabels?.()
+}
+function beginLoads(jobs){
+ const tasks=jobs.map(job=>job().catch(e=>console.warn(job.name,e)).finally(()=>{
+   loading--;update();if(!loading)followPosition(focusX,focusZ)
+ }));
+ if(previewTerrain){
+   const timeout=setTimeout(finishPreview,6000);
+   Promise.allSettled(tasks.filter((_,i)=>jobs[i]===terrain||jobs[i]===region)).then(()=>{
+     clearTimeout(timeout);finishPreview()
+   })
+ }
+}
 
 // Only the Python viewer sets this attribute. Static and file builds stay offline-capable.
 const backendSource=atRim&&document.currentScript?.dataset?.terrain;

@@ -17,7 +17,17 @@ const code=fs.readFileSync('work/check3.js','utf8').split('window.onresize=resiz
 eval(code.replace('render();requestAnimationFrame(frame)',`
 return (async()=>{
  pixels=async url=>{urls.push(url);return image};
+ // Blend at the same coordinates, without projecting heights along the edge.
+ dem=(x,z)=>350+z*.01;regional=(x,z)=>345+z*.01;
+ assert.equal(wideHeight(0,1800),368);
+ assert.equal(wideHeight(0,1950),367);
+ assert.equal(wideHeight(0,2100),366);
+ assert.equal(wideHeight(0,2600),371);
  dem=regional=()=>350;refresh();
+ previewTerrain=true;Y=415;render();
+ assert.match($('coords3').textContent,/Ground 350 m · Camera 415 m/);
+ assert.equal(chunks.size,0);
+ finishPreview();assert(!previewTerrain&&dirty);
  X=-588;Z=-999;Y=414;yaw=0;
  keys.add('KeyW');move(.1);
  assert(Z< -1000);

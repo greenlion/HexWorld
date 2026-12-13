@@ -503,12 +503,13 @@ function move(dt){
 function render(){
  followPosition(X,Z);
  updateModels();const eye=viewpoint(),[ex,ey,ez]=eye;
- stream();let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
+ if(previewTerrain){if(!rings.length)buildRings()}else stream();
+ let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
  gl.viewport(0,0,screen.width,screen.height);gl.clear(gl.DEPTH_BUFFER_BIT);
  for(let p of [sky,land,landscape]){
  let u=name=>gl.getUniformLocation(p,name);gl.useProgram(p);gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
  if(p===sky){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,3);continue}
- gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
+ gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),previewTerrain?0:halfSpan);gl.uniform1f(u('datum'),rimElevation);
  gl.uniform2f(u('canyonOrigin'),canyonX,canyonZ);gl.uniform2f(u('canyonScale'),canyonScaleX,canyonScaleZ);
  if(p===landscape){
    bindWater();gl.uniform2f(u('mapCenter'),area.x,area.z);
@@ -516,14 +517,14 @@ function render(){
    continue
  }
  gl.uniform2f(u('gridOrigin'),area.x,round(area.z/row));
- drawBlocks(basis,screen.width/screen.height)
+ if(!previewTerrain)drawBlocks(basis,screen.width/screen.height)
  }
- drawArchitecture(eye,basis);
+ if(!previewTerrain)drawArchitecture(eye,basis);
  drawAddresses($('roofs3'),(x,y,z)=>{
    if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-ex,y-ey,z-ez,innerWidth,innerHeight)
  },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,f.floor+f.height+1-ey,z-ez));
  localImagery(X,Z);
- $('coords3').textContent=coordinates(X,Z)+'  /  '+round(Y)+' m';
+ $('coords3').textContent=coordinates(X,Z)+'\nGround '+round(wideHeight(X,Z))+' m · Camera '+round(ey)+' m';
  $('bearing').textContent=['N','NE','E','SE','S','SW','W','NW'][(round(yaw*4/Math.PI)%8+8)%8]+'  '+String((round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
  dirty=false
 }
