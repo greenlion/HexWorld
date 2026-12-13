@@ -1,0 +1,38 @@
+[
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_GrandCanyonNP_2019_B19/TIFF/USGS_1M_12_x39y399_AZ_GrandCanyonNP_2019_B19.tif",
+    "sha256": "9b3759d0209ae875c95d232e550740586bd564bb0ac5cdc54b142bce86111f45",
+    "sourceId": "66102e9cd34e633466504c79",
+    "published": "2023-04-27"
+  },
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_GrandCanyonNP_2019_B19/TIFF/USGS_1M_12_x39y400_AZ_GrandCanyonNP_2019_B19.tif",
+    "sha256": "434d7794cd50db89053351051219cde064b5066b2e791d0a22e9314b68975381",
+    "sourceId": "66102e97d34e633466504c77",
+    "published": "2023-04-27"
+  },
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_GrandCanyonNP_2019_B19/TIFF/USGS_1M_12_x40y399_AZ_GrandCanyonNP_2019_B19.tif",
+    "sha256": "1e1bb2ed6e57aa28983fc84f911cd6654b09d5d8c94b862fc8a1b151a4ccb3ce",
+    "sourceId": "66102e8dd34e633466504c6f",
+    "published": "2023-04-27"
+  },
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_GrandCanyonNP_2019_B19/TIFF/USGS_1M_12_x40y400_AZ_GrandCanyonNP_2019_B19.tif",
+    "sha256": "84b35005c1b650af5f4370616a4f5c9186825944670a7ad0d88fcb86ee93ed92",
+    "sourceId": "66102e8ad34e633466504c6d",
+    "published": "2023-04-27"
+  },
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_NWGrandCanyonNP_D25/TIFF/USGS_1M_12_x39y400_AZ_NWGrandCanyonNP_D25.tif",
+    "sha256": "931e934a17249b76f31450252ecd3b9e96bb58b116c6d5cc275bdf91473b4874",
+    "sourceId": "6ae008161ba49b6dbbc35d05",
+    "published": "2026-10-26"
+  },
+  {
+    "url": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/AZ_NWGrandCanyonNP_D25/TIFF/USGS_1M_12_x40y400_AZ_NWGrandCanyonNP_D25.tif",
+    "sha256": "ae427f64baba4704e78aa80a99da6d0063008df502552b069b74dd7a2e9f17a1",
+    "sourceId": "6ae008141ba49b6dbbc35cf9",
+    "published": "2026-10-26"
+  }
+]

@@ -1,0 +1,7 @@
+/.terrain/
+.DS_Store
+__pycache__/
+*.pyc
+/work/camera.json
+/work/frame[0-9]*
+/work/frame.raw

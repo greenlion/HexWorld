@@ -1,0 +1,28 @@
+.locationButton{margin-left:10px;padding:5px 8px;color:#ffca8b;vertical-align:middle;font-size:12px}
+#locations{color:#fff9e9;background:#142725;border:1px solid #ffffff36;border-radius:18px;width:min(440px,94vw);padding:24px}
+#locations::backdrop{background:#071618a8}
+#locations h2{margin:6px 0 18px}
+#locations p{color:#c9d6cf;line-height:1.45;font-size:13px}
+#locations #invalidPoint{color:#ffbf7c}
+#presets,.submit,.pair{display:flex;gap:7px;flex-wrap:wrap}
+#presets button{padding:8px 10px;font-size:13px}
+.pair label{background:none;padding:0;min-width:120px;flex:1}
+.pair input{font:16px ui-monospace,monospace;color:inherit;width:100%;border:1px solid #ffffff50;background:#0e1b19;border-radius:7px;padding:10px 6px;margin-top:6px}
+.submit{justify-content:flex-end;margin-top:20px}
+.rimOnly[hidden]{display:none}
+@media(max-width:620px){#return3{top:112px;right:72px}#banner{left:8px;top:8px;padding:10px}#coords3{font-size:10px}#loc{left:8px;top:100px;max-width:96vw}#go{min-width:0}}
+.roofLabels{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+body:not(.flat) #roofs2{display:none}
+.roofLabels span{position:absolute;left:0;top:-13px;background:#122523ed;color:#fff8e3;border:1px solid #ffe1ae96;border-radius:6px;font:600 12px/17px system-ui;font-variant-numeric:tabular-nums;white-space:nowrap;padding:2px 7px;box-shadow:0 2px 5px #0006}
+.roofLabels span:after{content:'';position:absolute;top:100%;left:50%;width:1px;height:13px;background:#ffd298;box-shadow:0 1px 2px #000}
+#locations{width:min(495px,95vw);max-height:94dvh;overflow:auto}
+#presets,.search{margin:12px 0}
+.search{display:flex;gap:6px}
+.search input{min-width:0;flex:1;border:1px solid #ffffff55;border-radius:8px;background:#0e1b19;color:inherit;padding:10px;font:16px system-ui}
+.matches button{white-space:normal;display:block;text-align:left;margin:4px 0;padding:8px;width:100%}
+#locations #tripStatus{color:#ffca8b}
+#dash[hidden],.driving :is(#actions,#note3,#focus,#go){display:none}
+#dash{bottom:48px;left:50%;transform:translateX(-50%);flex-direction:column;width:min(440px,96vw);padding:14px;text-align:center}
+#dash strong{display:block;font-size:19px;margin-top:4px}
+#dash progress{width:100%;accent-color:#ffbe7d;height:8px}
+#remaining{font-size:12px;margin:4px 0;color:#ccddd7}

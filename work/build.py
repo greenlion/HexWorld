@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 s=Path('outputs/South-Rim.html').read_text()
 s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#return3),.flat #space{display:none}
 #world{width:100vw;height:100vh;background:#88bed4}
@@ -8,27 +9,104 @@ s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#r
 #loc{right:18px;top:18px}#bearing,#actions,#note3{left:50%;transform:translateX(-50%)}
 #bearing{top:18px;padding:9px 14px}#actions{bottom:46px}#note3{bottom:118px;padding:7px 14px;font-size:12px;white-space:nowrap}
 #focus{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);text-shadow:0 1px 3px #000;font:28px monospace;pointer-events:none}
+#tip a{pointer-events:auto}#note3,#tip{width:max-content;max-width:94vw;white-space:normal;text-align:center}
 #return3{position:fixed;right:80px;top:20px;background:#172625;z-index:2}#info{max-height:72vh;overflow:auto;z-index:4}
 @media(max-width:880px){#bearing{display:none}#loc{top:126px;left:18px;right:auto}#actions{width:max-content;max-width:97%;flex-wrap:wrap;justify-content:center}#actions>*{padding:9px}#note3{bottom:151px;font-size:10px;max-width:98%;white-space:normal}}
 </style>
-<div id="space"><canvas id="world"></canvas>
+<div id="space"><canvas id="world"></canvas><div class="roofLabels" id="roofs3"></div>
 <div id="banner" class="ui"><small>GRAND CANYON &nbsp; / &nbsp; 3D TERRAIN</small><h1>South Rim</h1><div id="coords3"></div></div>
 <div class="ui" id="bearing"></div>
-<div class="ui" id="loc"><select id="go" aria-label="Viewpoint"><option value="0">Visitor Center</option><option value="1">Plaza · on foot</option><option value="2">Canyon overlook</option><option value="3">Aerial view</option></select><button id="flat3">2D map</button><button id="layers3">Data</button></div>
-<div id="focus">+</div>
+<div class="ui" id="loc"><select id="go" aria-label="Viewpoint"><option value="0">Visitor Center</option><option value="1">Plaza · on foot</option><option value="2">Canyon overlook</option><option value="3">Aerial view</option><option value="4">Grand Canyon Depot</option><option value="5">Railway bridge</option><option value="6">South Entrance Road bridge</option><option value="7">Grand Canyon Village</option></select><button id="flat3">2D map</button><button id="layers3">Data</button></div>
+<div class="ui" id="dash" hidden>
+<div><small id="road"></small><strong id="instruction"></strong><progress id="distance" aria-label="Trip progress"></progress><div id="remaining"></div></div>
+<div><button id="drive" class="on">Drive</button><select id="pace" aria-label="Travel speed"><option value="15">15 km/h</option><option selected value="40">40 km/h</option><option value="80">80 km/h</option><option value="160">160 km/h</option></select><button id="leave">Exit car</button></div>
+</div><div id="focus">+</div>
 <div class="ui" id="note3"></div><div class="ui" id="actions"><button id="fly3">Fly</button><button class="mode on">Explore</button><button class="mode">Dig</button><button class="mode">Build</button><select id="size3" aria-label="Brush radius"><option value="0">1 hex</option><option value="1">1 m radius</option><option value="3">3 m radius</option><option value="6">6 m radius</option></select><button id="back3">↶ Undo</button></div></div>
 <button id="return3">Enter 3D</button>''')
-s=s.replace("window.onresize=resize;resize();load()",Path('work/engine.js').read_text()+"""
+s=s.replace("window.onresize=resize;resize();load()",Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
+features();
 window.onresize=resize;resize();
 try{start3D()}catch(error){document.body.classList.add('flat');$('return3').textContent='3D error details';$('tip').textContent=error.message.slice(0,130);$('tip').style.cssText='white-space:normal;max-width:85vw';$('return3').onclick=()=>alert(error.message);console.error(error)}
 load()""")
 s=s.replace('function update(){','function update(){\n window.layerChange?.();').replace("function draw(){","function draw(){if(!document.body.classList.contains('flat')){pending=false;return}")
 s=s.replace('Buildings are solid columns.','3D uses hollow buildings nearby. The 2D map has separate edits. Map history has').replace('Tap in Explore to center and zoom.', 'In 3D, use F to switch between walking and flying. Aim at the crosshair and click to edit. On the 2D map, tap Explore to center and zoom.')
 s=s.replace('function demo(x,y){',Path('work/wide.js').read_text()+'\nfunction demo(x,y){')
-s=s.replace('let jobs=[!dem&&terrain','let jobs=[!regional&&region,!dem&&terrain')
+s=s.replace('let jobs=[!dem&&terrain','let jobs=[lidarId&&!lidar&&!manualDEM&&loadLidar,backendSource&&!aster&&postgisTerrain,!regional&&region,!dem&&terrain')
 s=s.replace('[d,p,o].join',"[d,p,o,regional?'AWS horizon':'Simulated horizon'].join")
-s=s.replace('3D uses hollow buildings nearby.', 'View distance 39 km. The central 2 km square supports travel and editing. Distant terrain uses coarser meshes. Imported ASTER data takes priority inside its coverage. 3D uses hollow buildings nearby.')
+s=s.replace('3D uses hollow buildings nearby.', 'View distance 39 km. Travel extends west to Grand Canyon Village and south to the road bridges. One-metre hexes cover a 2 km square around the camera. Coarser meshes begin beyond that square. Outside the central 2 km imagery square, surface colors are generated. Manually opening an ASTER file overrides the local DEM for this session. 3D uses hollow buildings nearby.')
+s=s.replace("aster?'ASTER GDEM':dem?", "lidar?'USGS 3DEP 1 m · PostGIS':aster|| (dem?").replace("'Simulated elevation',p=", "'Simulated elevation'),p=")
+s=s.replace("aster=true;update()", "manualDEM=true;lidar=null;aster='ASTER GDEM · local file';update()")
+s=s.replace("'. Trees are estimated.", "(lidar?'. USGS 3DEP bare-earth lidar covers the full block area at 1 m spacing. Hex centres use bilinear sampling and block tops round to whole metres. Beyond this area the terrain blends into '+(aster|| (dem?'AWS terrain':'the background terrain'))+'.':(aster?'. ASTER samples are about 30 m apart and interpolated to hex centres.':'.')+(lidarId&&!manualDEM&&!loading?' USGS 1 m data unavailable. Retry online to reload.':''))+' Trees are estimated.")
 s=s.replace('Canyon overlook','Canyon panorama')
+# Replace the legacy online-only canvas overlay with the bundled OSM geometry.
+items=json.loads(Path('data/south-rim-osm.json').read_text())
+extract=json.dumps(items, separators=(',', ':')).replace('<',r'\u003c')
+features=Path('work/features.js').read_text().replace('OSM_EXTRACT',extract)
+s=s[:s.index('async function features()')]+features+'\n'+Path('work/water.js').read_text()+'\n'+Path('work/addresses.js').read_text()+'\n'+Path('work/vector.js').read_text()+'\n'+Path('work/travel.js').read_text()+'\n'+s[s.index('function load()'):]
+s=s.replace(',!osm&&features',',!atRim&&!mapComplete&&globalFeatures,!area.waterReady&&loadWater').replace("osm?'OSM'", "osm?'OpenStreetMap · South Rim'")
+s=s.replace(" Trees are estimated.", " OpenStreetMap provides footprints and routes. Heights without tags, widths without tags, foundations, windows, roofs and bridge clearances are estimated. Intermittent streams appear as dry washes. Tunnels are omitted. Click in Explore to inspect the crosshair or tap a map hex. Trees are estimated.")
+s=s.replace('<b>Map layers</b>', '<b>Map layers</b><p>South Rim · OpenStreetMap extract · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">ODbL 1.0</a></p>')
+a,b=s.index('function draw(){'),s.index('let drag;')
+view=s[a:b].replace('height(', 'wideHeight(')
+view=view.replace('max(-1000,cx','(cx').replace('min(1000,cx','(cx')
+view=view.replace('max(-1000,cy','(cy').replace('min(1000,cy','(cy')
+view=view.replace('abs(y+row)>1000?top-70:','').replace('j*100+i','j*512+i').replace('floor(y/32)*100','floor(y/32)*512')
+view=view.replace('rgb=photo&&photo(x,y)','rgb=photo&&max(abs(x),abs(y))<=1000&&photo(x,y)')
+a1,b1=view.index(' let code=osm?'),view.index(' if(Y>H')
+view=view[:a1]+""" let code=mappedAt(x,y);
+ if(code?.height)h=code.floor;
+ if(code?.wet)h=waterLevel(code,x,y);
+ let building=code?.height||0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
+"""+view[b1:]
+view=view[:view.index('code===1?')]+"code?.bridge?'#c3ad8a':code?code.color:"+view[view.index("rgb?'rgb("):]
+view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
+view=view.replace(' if(cliff&&!rgb',""" if(!area.rim&&!code&&!changed){
+   green=canGrow(h)&&sin(x/78)+sin(y/71)+rand>-.2;
+   col=canGrow(h)?(green?'#576e42':'#888953'):'rgb('+(115+shade)+','+(113+shade)+','+(109+shade)+')'
+ }else if(cliff&&!rgb""")
+s=s[:a]+view+s[b:]
+s=s.replace('cx=clamp(a+(x-e.clientX)/z,-1000,1000);cy=clamp(b+(y-e.clientY)/z/pitch,-1000,1000)', 'cx=a+(x-e.clientX)/z;cy=b+(y-e.clientY)/z/pitch')
+s=s.replace('drag=null;if(moved)return;', 'drag=null;if(moved){followPosition(cx,cy);return}')
+s=s.replace('canvas.onpointercancel=()=>drag=null;', 'canvas.onpointercancel=()=>{drag=null;followPosition(cx,cy)};')
+s=s.replace('pending=false;ctx.clearRect','pending=false;followPosition(cx,cy);ctx.clearRect')
+s=s.replace("if(!mode||r<step/2", "if(!mode)showFeature($('tip'),mappedAt(x,y));\n if(!mode||r<step/2")
+# Location selection is shared between the two views. Keep the template standalone.
+s=s.replace('</style>',Path('work/locations.css').read_text()+'</style>')
+s=s.replace('</h1>','<button class="locationButton" title="Choose location (L)">Location ▾</button></h1>')
+s=s.replace('<script>',Path('work/locations.html').read_text()+'<script>\n'+Path('work/locations.js').read_text())
+s=s.replace('lat=36.0592,lon=-112.1093,mx=90090,my=110960,','')
+s=s.replace('window.onresize=resize;resize();','window.onresize=resize;setupLocations();resize();')
+s=s.replace('localStorage.southRimHex1',"localStorage[storageKey('southRimHex1')]")
+s=s.replace('cx=cy=0;','cx=spawnX;cy=spawnZ;')
+s=s.replace("sx(0)+'px';pin.style.top=sy(0,wideHeight(0,0)", "sx(spawnX)+'px';pin.style.top=sy(spawnZ,wideHeight(spawnX,spawnZ)")
+s=s.replace("(lat-cy/my).toFixed(5)+'° N  '+(-lon-cx/mx).toFixed(5)+'° W  /  '","coordinates(cx,cy)+'  /  '")
+s=s.replace('function demo(x,y){','function demo(x,y){\n if(!area.rim)return 120+35*sin(x/350)+22*cos(y/165)+8*sin((x+y)/56);')
+a=s.index('async function terrain()',s.index('async function pixels('))
+s=s[:a]+s[s.index('const bounds=',a):]
+s=s.replace('!photo&&imagery','atRim&&!photo&&imagery')
+for tag in ['<p>South Rim ·','<label>Open ASTER','<p>Use the unzipped']:
+    s=s.replace(tag,tag.replace('>',' class="rimOnly">'))
+s=s.replace(" $('undo').disabled", """ if(!area.rim){
+   const spacing=base=>round(40075017*cos((lat-area.z/my)*Math.PI/180)/(256*2**tileZoom(base)));
+   const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+spacing(9)+' m grid':'Simulated elevation';
+   $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
+   $('layers').textContent=source+'. '+(regional||dem?'Elevations are interpolated to one-metre hexes. ':'Terrain is generated. ')+
+     'The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
+ }
+ $('layers').textContent+=' Water follows mapped shorelines and channels. Ocean level is 0 m. Inland levels, narrow channel widths and ripples are estimated. Water is a static surface.';
+ if(!area.waterReady&&!loading)$('source').textContent+=' · Limited distant water';
+ if(destination)$('source').textContent='Loading next area · '+$('source').textContent;
+ $('credits').hidden=area.rim&&!area.water;
+ if(atRim&&$('file').parentElement)$('file').parentElement.hidden=!area.rim;
+ $('undo').disabled""")
+s=s.replace("loading--;update()", "loading--;update();if(!loading)followPosition(focusX,focusZ)")
+s=s.replace("$('retry').onclick=load", "$('retry').onclick=()=>area.rim?load():followPosition(focusX,focusZ,true)")
+s=s.replace('<canvas id="map"></canvas>', '<canvas id="map"></canvas><div class="roofLabels" id="roofs2"></div>')
+s=s.replace('<b>Map layers</b>', '''<b>Map layers</b><p><label><input type="checkbox" id="addresses" checked> Show building addresses</label></p>
+<p>Labels use mapped addresses. Global tiles supply house numbers only. Unmatched buildings stay unlabeled. Move closer to see overlapping labels.</p>''')
+s=s.replace('setupLocations();resize();', '''setupLocations();resize();
+$('addresses').onchange=()=>{schedule();window.redrawLabels?.()};''')
+s=s.replace('<footer>', '<footer><span id="credits" hidden><a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank">© OpenMapTiles</a> · </span>')
 Path('rim/dist/index.html').write_text(s)
 Path('outputs/South-Rim-LOD-Fixed.html').write_text(s)
 Path('work/check3.js').write_text(s.split('<script>')[1].split('</script>')[0])

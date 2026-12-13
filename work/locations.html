@@ -1,0 +1,23 @@
+<dialog id="locations" aria-labelledby="locationTitle">
+<form id="destination">
+<small>HEXEARTH &nbsp; / &nbsp; LOCATION</small>
+<h2 id="locationTitle">Choose a spawn point</h2>
+<div class="pair"><button type="button" id="cameraMode" class="on">3D camera</button><button type="button" id="carMode">Car view</button><button type="button" id="here">Use current position</button></div>
+<div id="presets"></div>
+<p id="invalidPoint" hidden>Invalid link. Check both coordinates. South Rim is shown for now.</p>
+<div class="search"><input type="search" autocomplete="off" id="originText" aria-label="Starting address" placeholder="Starting address or place"><button type="button" id="originFind">Search</button></div>
+<div id="originList" class="matches"></div>
+<div class="pair">
+<label>Latitude<input id="latitude" type="number" min="-90" max="90" step="any" required autofocus></label>
+<label>Longitude<input id="longitude" type="number" min="-180" max="180" step="any" required></label>
+</div>
+<div id="tripEnd" hidden>
+<div class="search"><input type="search" autocomplete="off" id="endText" aria-label="Destination address" placeholder="Destination address"><button type="button" id="endFind">Search</button></div>
+<div id="endList" class="matches"></div>
+<p>Car view follows a simulated drive between nearby routable roads. Tunnels and lanes may differ from the scene.</p></div>
+<p id="tripStatus" role="status"></p>
+<p>Search sends text to Photon. Car view sends coordinates to OSRM. Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>.</p>
+<p>South Rim includes local lidar. Other sites use OpenStreetMap features where available, interpolated AWS elevations and generated colors. Offline or beyond tile coverage, terrain is simulated.</p>
+<div class="submit"><button type="button" id="cancelLocation">Cancel</button><button id="spawn" class="on">Spawn in 3D</button></div>
+</form>
+</dialog>

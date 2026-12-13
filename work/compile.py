@@ -30,7 +30,7 @@ for name,v,f in re.findall(r'const (\w+)=program\(`(.*?)`,`(.*?)`\);',text,re.S)
   G.glShaderSource(sh,1,byref(st),None);G.glCompileShader(sh)
   buf=create_string_buffer(2048);G.glGetShaderInfoLog(sh,2048,None,buf);print(name,typ,buf.value)
   G.glAttachShader(p,sh)
- G.glLinkProgram(p);ok=I();G.glGetProgramiv(p,0x8b82,byref(ok));G.glGetProgramInfoLog(p,2048,None,buf);print('link',ok.value,buf.value)
+ G.glLinkProgram(p);ok=I();G.glGetProgramiv(p,0x8b82,byref(ok));G.glGetProgramInfoLog(p,2048,None,buf);print('link',ok.value,buf.value);assert ok.value
 assert len(progs)==3
 import math,json
 cam=json.load(open('work/camera.json'))
@@ -45,14 +45,17 @@ for k,p in enumerate(progs):
  G.glUniformMatrix3fv(u('basis'),1,0,(c_float*9)(b,0,a,-a*d,c,b*d,a*c,d,-b*c))
  G.glUniform1f(u('aspect'),c_float(1.6))
  if k==0:G.glDrawArrays(4,0,3);continue
- G.glEnable(0xb71);G.glUniform3f(u('eye'),c_float(X),c_float(Y),c_float(Z));G.glUniform2f(u('center'),c_float(anchorX),c_float(anchorZ));G.glUniform1f(u('datum'),c_float(datum))
- for j in range(len(steps) if k==1 else 6):
+ G.glEnable(0xb71);G.glUniform3f(u('eye'),c_float(X),c_float(Y),c_float(Z));G.glUniform2f(u('center'),c_float(X),c_float(Z));G.glUniform1f(u('span'),c_float(halfSpan));G.glUniform1f(u('datum'),c_float(datum))
+ for j in range(len(surfaces) if k==1 else 6):
   vao=I();G.glGenVertexArrays(1,byref(vao));G.glBindVertexArray(vao)
   if k==1:
    size=upload(12+j,0x8892)
-   for h in range(3):
-    G.glEnableVertexAttribArray(h);G.glVertexAttribPointer(h,2 if h==2 else 4,0x1406,0,40,P(16*h));G.glVertexAttribDivisor(h,1)
-   G.glUniform1i(u('distant'),int(steps[j]>1));G.glDrawArraysInstanced(4,0,60,size//40)
+   surface=surfaces[j]
+   stride=12 if surface else 40
+   for h in range(2 if surface else 3):
+    typ=[0x1402,0x1401][h] if surface else 0x1406
+    G.glEnableVertexAttribArray(h);G.glVertexAttribPointer(h,2 if h==2 else 4,typ,0,stride,P((8 if surface else 16)*h));G.glVertexAttribDivisor(h,1)
+   G.glUniform1i(u('surface'),int(surface));G.glDrawArraysInstanced(5 if surface else 4,0,6 if surface else 60,size//stride)
   else:
    upload(2*j,0x8892);G.glEnableVertexAttribArray(0);G.glVertexAttribPointer(0,3,0x1406,0,12,P(0));size=upload(2*j+1,0x8893);G.glDrawElements(4,size//4,0x1405,None)
   assert not G.glGetError()
