@@ -1,0 +1,149 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>South Rim • Hex terrain</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#172625;color:#fff9e9;font:14px system-ui;overflow:hidden}canvas{position:fixed;inset:0;touch-action:none;cursor:grab;background:radial-gradient(ellipse at top,#485552,#192522)}canvas:active{cursor:grabbing}header,nav,aside,footer,#pin,#info{position:fixed;background:#14201ff2;border:1px solid #ffffff26;box-shadow:0 5px 20px #20160730;border-radius:14px}header{left:18px;top:18px;padding:15px 20px}small,#stats,footer{font:11px ui-monospace,monospace;letter-spacing:1px}small{color:#ffc481}h1{font-size:24px;letter-spacing:-.8px;margin:4px 0}#stats{color:#d0d6cc}nav,aside{display:flex;gap:4px;padding:6px}nav{bottom:40px;left:50%;transform:translateX(-50%)}aside{right:18px;top:18px;flex-direction:column}button,select,label{font:600 14px system-ui;color:inherit;background:#ffffff0c;border:0;border-radius:9px;cursor:pointer;padding:12px;white-space:nowrap}button:hover,label:hover{background:#ffffff24}button.on{background:#ffbf7c;color:#342114}button:disabled{opacity:.4}aside button{font-size:20px;padding:7px 12px}footer{bottom:0;width:100%;padding:7px;text-align:center;border:0;border-radius:0}#pin{pointer-events:none;transform:translate(-50%,-100%);padding:7px 11px;font-weight:600;font-size:12px;white-space:nowrap}#pin:after{content:'';width:2px;height:20px;background:white;position:absolute;left:50%;top:100%}#info{left:18px;top:130px;width:min(340px,90vw);padding:18px;line-height:1.5}a{color:#ffca8b}label{display:inline-block}option{color:black}#source{color:#ffce93}#tip{position:fixed;bottom:108px;left:50%;transform:translateX(-50%);background:#172221df;padding:6px 12px;border-radius:20px;white-space:nowrap;font-size:12px;pointer-events:none}
+@media(max-width:600px){header{top:8px;left:8px;padding:9px}h1{font-size:19px}small,#stats,footer{font-size:9px}aside{top:8px;right:8px}nav{width:96%;justify-content:center;flex-wrap:wrap;bottom:35px}nav>*{padding:9px 7px;font-size:12px}#tip{bottom:135px}#info{top:100px}}
+</style>
+<canvas id="map"></canvas><div id="pin">● Grand Canyon Visitor Center</div>
+<header><small>GRAND CANYON &nbsp; / &nbsp; ARIZONA</small><h1>South Rim</h1><div id="stats"></div></header>
+<aside><button title="Zoom in" id="plus">+</button><button title="Zoom out" id="minus">−</button><button title="Center on visitor center" id="home">⌖</button><button title="Toggle overhead view" id="view">◇</button><button title="Map data and controls" id="data">ⓘ</button></aside>
+<div id="tip">Drag to pan · Scroll to zoom · North is up</div>
+<nav><button class=on>Explore</button><button>Dig</button><button>Build</button><select id="brush" aria-label="Brush radius"><option value="0">1 hex</option><option value="3">3 m</option><option value="10" selected>10 m</option><option value="25">25 m</option></select><button id="undo">↶ Undo</button></nav>
+<footer><span id="source"></span> · <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a></footer>
+<div id="info" hidden><b>Map layers</b><p id="layers"></p><label>Open ASTER DEM<input hidden id="file" type=file accept=".tif,.tiff"></label> <button id="retry">Retry online</button><p>Use the unzipped <a href="https://asterweb.jpl.nasa.gov/gdem.asp" target="_blank">ASTER GDEM</a> N36W113 elevation GeoTIFF. Standard uncompressed 3601 × 3601 strips work offline.</p><p>Tap in Explore to center and zoom. Dig lowers the surface and Build adds rock. Select 1 hex for metre-scale editing. Changes save in this browser when storage is available.</p><button id="close">Close</button></div>
+<script>
+const $=id=>document.getElementById(id),ctx=$('map').getContext('2d'),lat=36.0592,lon=-112.1093,mx=90090,my=110960,
+{sin,cos,abs,min,max,round,floor,ceil,sqrt}=Math,clamp=(x,l,h)=>max(l,min(h,x)),mix=(a,b,t)=>a+(b-a)*t;
+let W,H,z,cx=0,cy=0,pitch=.78,lift=.46,step,mode=0,dem,photo,osm,aster=false,picks=[],ops=[],pending=false,loading=0;
+try{ops=JSON.parse(localStorage.southRimHex1||'[]')}catch{}
+function hash(x,y){let k=Math.imul(x,16777619)^Math.imul(y,374761393);k=Math.imul(k^k>>>13,1274126177);return ((k^k>>>16)>>>0)/4294967296}
+function demo(x,y){
+ let rim=310+65*sin(x/154)+28*cos(x/48)+11*sin(x/18),d=max(0,-y-rim);
+ let ravine=sin(x/60+y/130)+.6*cos(x/24-y/37)+.24*sin(x/9+y/15);
+ return 2165+4*sin(x/100)+3*sin(y/73)-d*.31-min(1,d/85)*(70+ravine*34+floor(d/123)*22)
+}
+function grid(w,h,get){return (x,y)=>{x=clamp(x,0,w-1.001);y=clamp(y,0,h-1.001);let i=floor(x),j=floor(y);return mix(mix(get(i,j),get(i+1,j),x-i),mix(get(i,j+1),get(i+1,j+1),x-i),y-j)}}
+function height(x,y){return (dem||demo)(x,y)}
+function schedule(){if(!pending){pending=true;requestAnimationFrame(draw)}}
+function update(){
+ let d=aster?'ASTER GDEM':dem?'AWS Terrain Tiles':'Simulated elevation',p=photo?'USGS NAIP':'Synthetic colors',o=osm?'OSM':'Illustrative roads & buildings';
+ $('source').textContent=(loading?'Loading · ':'')+[d,p,o].join(' · ');
+ $('layers').textContent=[d,p,o].join(' • ')+'. Trees are estimated. Buildings are solid columns. '+ops.length+' edits.';
+ $('undo').disabled=!ops.length;schedule()
+}
+function home(){cx=cy=0;z=max(.36,min(W/1190,H/920));schedule()}
+function resize(){W=innerWidth;H=innerHeight;let r=min(devicePixelRatio,2);$('map').width=W*r;$('map').height=H*r;$('map').style.width=W+'px';$('map').style.height=H+'px';ctx.setTransform(r,0,0,r,0,0);if(!z)home();schedule()}
+function polygon(c,...pts){ctx.fillStyle=c;ctx.beginPath();for(let i=0;i<pts.length;i+=2)ctx.lineTo(pts[i],pts[i+1]);ctx.closePath();ctx.fill()}
+function draw(){
+ pending=false;ctx.clearRect(0,0,W,H);picks=[];
+ step=z>=6?1:z>=3?2:z>=1.45?4:z>=.56?8:16;
+ let dx=step*z/2,dy=dx*pitch/Math.sqrt(3),row=step*.866025403784,base=height(cx,cy),sx=x=>W/2+(x-cx)*z,sy=(y,h)=>H/2+((y-cy)*pitch-(h-base)*lift)*z;
+ $('stats').textContent=(lat-cy/my).toFixed(5)+'° N  '+(-lon-cx/mx).toFixed(5)+'° W  /  '+step+' m hex';
+ let cells=new Map,origin=height(0,0);
+ for(let op of ops){let [a,b,r]=op;for(let j=floor((b-r-step)/32);j<=floor((b+r+step)/32);j++)for(let i=floor((a-r-step)/32);i<=floor((a+r+step)/32);i++){let k=j*100+i;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(op)}}
+ for(let j=ceil(max(-1000,cy-(H/2/z+560*lift)/pitch)/row);j<=floor(min(1000,cy+(H/2/z+560*lift)/pitch)/row);j++){
+ let y=j*row,offset=(j&1)*step/2;
+ for(let i=ceil((max(-1000,cx-W/2/z-step)-offset)/step);i<=floor((min(1000,cx+W/2/z+step)-offset)/step);i++){
+ let x=i*step+offset,X=sx(x),h=round(height(x,y)),rand=hash(i,j),edit=0,changed=false;
+ for(let [a,b,r,v] of cells.get(floor(y/32)*100+floor(x/32))||[])if((x-a)**2+(y-b)**2<=max(r,step===1?.1:step*.58)**2){edit+=v;changed=true}
+ if(sy(y,h+edit)>H+4*dy+51*z||sy(y,h+edit)< -max(240*z,100))continue;
+ let code=osm?osm[(round(y)+1000)*2001+round(x)+1000]:abs(x)<32&&abs(y)<14||abs(x-85)<19&&abs(y-44)<12?8:abs(y-97-30*sin(x/131))<max(6,step*.53)||abs(x+55+100*sin(y/210))<max(5,step*.55)&&y>0||abs(y+260+55*sin(x/154))<max(3,step*.55)?1:0;
+ let building=code>=5?code:0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
+ if(Y>H+4*dy+50*z||Y< -max(240*z,100))continue;
+ let cliff=h<origin-32,shade=floor(rand*16),rgb=photo&&photo(x,y),green=rgb?rgb[1]>rgb[0]*.94&&rgb[1]>rgb[2]*1.05&&rgb[0]<135:!cliff&&sin(x/78)+sin(y/71)+rand>-.2;
+ let col=roof?'#799395':edit>0?'#c08a68':edit<0?'#995333':code===1?'#686864':code===2?'#518691':code===3?'#463b35':rgb?'rgb('+rgb.join(',')+')':cliff?'rgb('+(186+shade)+','+(98+shade)+','+(63+shade)+')':green?'rgb('+(140+shade)+','+(134+shade)+','+(86+shade)+')':'rgb('+(206+shade)+','+(164+shade)+','+(111+shade)+')';
+ if(cliff&&!rgb&&!code&&!changed){
+ let stone=[[156,72,47],[186,92,56],[219,139,86],[227,165,116],[173,83,60],[128,61,48]][floor(abs(origin-h)/32)%6];
+ col='rgb('+stone.map(v=>v+shade).join(',')+')'
+ }
+ let a=dx+.35,b=dy+.35;
+ for(let side of [-1,1]){
+ let low=abs(y+row)>1000?top-70:height(x+side*step/2,y+row)-step-2;
+ if(cells.size)low-=max(60,ops.length*10);
+ let depth=max(1,(top-low)*lift*z+1),u=X+a*side;
+ function face(c,start,end){polygon(c,X,Y+2*b+start,u,Y+b+start,u,Y+b+end,X,Y+2*b+end)}
+ face(side<0?'#aa5738':'#7c392b',0,depth);
+ if(roof)face(side<0?'#e4c191':'#ae815d',0,(building+edit)*lift*z);
+ else if(depth>4)face(side<0?'#d68c57':'#b36b43',0,min(depth,2*z*lift));
+ }
+ polygon(col,X-a,Y-b,X,Y-2*b,X+a,Y-b,X+a,Y+b,X,Y+2*b,X-a,Y+b);
+ if(dx>5){ctx.strokeStyle='#38221235';ctx.lineWidth=.7;ctx.stroke()}
+ if(!code&&!changed&&green&&rand<min(.43,.022*step*step)){
+ let s=(4+hash(j,i)*4+step*.18)*z*(pitch===1?.55:1);
+ polygon('#28352355',X-s*.5,Y,X+s*1.4,Y+s*.35,X+s*.4,Y-s*.2);
+ polygon('#243f32',X-s*.56,Y,X,Y-s*1.52,X+s*.55,Y,X,Y+s*.2);
+ polygon('#54704a',X-s*.56,Y,X,Y-s*1.52,X,Y+s*.2)
+ }
+ picks.push([X,Y,x,y,top])
+ }}
+ let pin=$('pin');pin.style.left=sx(0)+'px';pin.style.top=sy(0,height(0,0)+8)-20+'px';pin.hidden=mode!==0||z>7
+}
+let drag;
+function zoom(v){z=clamp(v,.3,44);schedule()}
+function pick(e){let best=Infinity,p;for(let t of picks){let d=(t[0]-e.clientX)**2+((t[1]-e.clientY)/pitch)**2;if(d<best){best=d;p=t}}return best<(step*z*.62)**2?p:null}
+function save(){try{localStorage.southRimHex1=JSON.stringify(ops)}catch{$('tip').textContent='Storage unavailable · edits are temporary'}update()}
+let canvas=$('map');
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,cx,cy,false]};
+canvas.onpointermove=e=>{
+ if(!drag)return;
+ let [x,y,a,b]=drag;if(Math.hypot(x-e.clientX,y-e.clientY)>4)drag[4]=true;
+ if(drag[4]){cx=clamp(a+(x-e.clientX)/z,-1000,1000);cy=clamp(b+(y-e.clientY)/z/pitch,-1000,1000);schedule()}
+};
+canvas.onpointercancel=()=>drag=null;
+canvas.onpointerup=e=>{
+ if(!drag)return;let moved=drag[4];drag=null;if(moved)return;
+ let t=pick(e);if(!t)return;let [,,x,y]=t,r=+$('brush').value;
+ if(!mode||r<step/2&&step>1){cx=x;cy=y;zoom(mode?12:z*2);return}
+ ops.push([x,y,r,(mode===1?-1:1)*(r===0?1:r===3?2:r===10?5:10)]);save()
+};
+canvas.onwheel=e=>{e.preventDefault();zoom(z*Math.exp(-e.deltaY*.003))};
+$('plus').onclick=()=>zoom(z*1.7);$('minus').onclick=()=>zoom(z/1.7);$('home').onclick=home;
+$('view').onclick=()=>{pitch=pitch===1?.78:1;lift=pitch===1?0:.46;schedule()};
+$('data').onclick=()=>$('info').hidden=!$('info').hidden;$('close').onclick=()=>$('info').hidden=true;
+$('undo').onclick=()=>{ops.pop();save()};
+let buttons=[...document.querySelectorAll('nav button')].slice(0,3);
+buttons.forEach((b,i)=>b.onclick=()=>{mode=i;buttons.forEach(t=>t.classList.toggle('on',t===b));$('tip').textContent=['Drag to pan · Click to zoom','Click to excavate · Drag to pan','Click to add rock · Drag to pan'][i];schedule()});
+$('brush').onchange=()=>{if(+$('brush').value===0&&z<6)zoom(12)};
+async function get(url){let res=await fetch(url,{signal:AbortSignal.timeout(18000)});if(!res.ok)throw Error(res.status);return res}
+async function pixels(url,w){
+ let img=await createImageBitmap(await (await get(url)).blob(),{colorSpaceConversion:'none'});if(img.width!==w||img.height!==w)throw Error('size');
+ let c=document.createElement('canvas');c.width=c.height=w;let g=c.getContext('2d');g.drawImage(img,0,0);img.close();return g.getImageData(0,0,w,w).data
+}
+async function terrain(){
+ const n=8192*256,tx=x=>(lon+x/mx+180)*n/360-.5,ty=y=>(1-Math.asinh(Math.tan((lat-y/my)*Math.PI/180))/Math.PI)*n/2-.5;
+ let tiles={},jobs=[];
+ for(let i=floor(tx(-1010)/256);i<=floor(tx(1010)/256);i++)for(let j=floor(ty(-1010)/256);j<=floor(ty(1010)/256);j++)jobs.push(pixels('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/13/'+i+'/'+j+'.png',256).then(p=>tiles[i+','+j]=p));
+ await Promise.all(jobs);
+ let f=grid(n,n,(i,j)=>{let a=tiles[(i>>8)+','+(j>>8)],k=((j&255)*256+(i&255))*4;return a[k]*256+a[k+1]+a[k+2]/256-32768});
+ if(!aster&&abs(f(tx(0),ty(0))-2160)<160)dem=(x,y)=>f(tx(clamp(x,-1000,1000)),ty(clamp(y,-1000,1000)))
+}
+const bounds=[lon-1000/mx,lat-1000/my,lon+1000/mx,lat+1000/my];
+async function imagery(){
+ let a=await pixels('https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox='+bounds.join(',')+'&bboxSR=4326&imageSR=4326&adjustAspectRatio=false&size=2000,2000&format=jpg&f=image',2000);
+ photo=(x,y)=>{let i=4*(min(1999,floor(y+1000))*2000+min(1999,floor(x+1000)));return [a[i],a[i+1],a[i+2]]}
+}
+async function features(){
+ let [w,s,e,n]=bounds,q='[out:json][timeout:15];way[~"^(building|highway|railway|waterway)$"~"."]('+[s,w,n,e]+');out geom;';
+ let json=await (await get('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q))).json();
+ if(!json.elements?.length)throw Error('No ways');
+ let c=document.createElement('canvas');c.width=c.height=2001;let g=c.getContext('2d');
+ for(let way of json.elements.sort((a,b)=>Number(!!a.tags.building)-Number(!!b.tags.building))){
+ let t=way.tags;g.beginPath();for(let p of way.geometry)g.lineTo(1000.5+(p.lon-lon)*mx,1000.5+(lat-p.lat)*my);
+ if(t.building){g.fillStyle='rgb('+clamp(round(parseFloat(t.height)||Number(t['building:levels'])*3||7),5,50)+',0,0)';g.fill()}
+ else{g.lineWidth=parseFloat(t.width)||(/footway|path|steps/.test(t.highway)?2:6);g.strokeStyle='rgb('+(t.waterway?2:t.railway?3:1)+',0,0)';g.stroke()}
+ }
+ let a=g.getImageData(0,0,2001,2001).data;osm=Uint8Array.from({length:2001**2},(_,i)=>a[4*i+3]>110?a[4*i]:0)
+}
+function load(){if(loading)return;let jobs=[!dem&&terrain,!photo&&imagery,!osm&&features].filter(Boolean);loading=jobs.length;update();for(let job of jobs)job().catch(e=>console.warn(job.name,e)).finally(()=>{loading--;update()})}
+$('retry').onclick=load;
+function readDEM(buf){
+ let v=new DataView(buf),le=v.getUint16(0)===0x4949,u=i=>v.getUint16(i,le),l=i=>v.getUint32(i,le),p=l(4),tags={};
+ if(u(2)!==42)throw Error();
+ for(let i=0;i<u(p);i++){let a=p+2+12*i,t=u(a+2),count=l(a+4);if(t!==3&&t!==4)continue;let size=t===3?2:4,b=count*size>4?l(a+8):a+8;tags[u(a)]=Array.from({length:min(count,5000)},(_,j)=>(t===3?u:l)(b+j*size))}
+ if(tags[256][0]!==3601||tags[257][0]!==3601||tags[258][0]!==16||(tags[259]?.[0]||1)!==1)throw Error();
+ let rows=tags[278]?.[0]||3601,strip=tags[273],f=grid(3601,3601,(i,j)=>v.getInt16(strip[floor(j/rows)]+2*(3601*(j%rows)+i),le));
+ let sample=(x,y)=>f((lon+113+x/mx)*3600,(37-lat+y/my)*3600);
+ if(abs(sample(0,0)-2160)>160)throw Error();return sample
+}
+$('file').onchange=async e=>{try{let file=e.target.files[0];if(!/N36W113/i.test(file.name))throw Error();dem=readDEM(await file.arrayBuffer());aster=true;update()}catch{alert('Choose the original uncompressed ASTGTM V3 N36W113 DEM .tif file.')}}
+window.onresize=resize;resize();load()
+</script></html>
