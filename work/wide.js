@@ -19,7 +19,12 @@ let regional=null;
 // The DEM remains on the native EPSG:26912 grid. These local coefficients
 // approximate GDAL's WGS84 -> UTM transform for our x/z-to-lon/lat convention.
 // backend/verify-lidar.py checks the transform and all four camera extremes.
-const lidarId=atRim&&document.currentScript?.dataset?.lidar;
+// A custom origin just beyond the bundled OSM area can still be inside
+// the lidar footprint. Project its coordinates back onto the South Rim grid.
+const lidarX=x=>atRim?x:east+x*(90090/mx);
+const lidarZ=z=>atRim?z:south+z*(110960/my);
+function lidarMargin(x,z){return Math.min(x+5680,2000-x,z+2000,3250-z)}
+const lidarId=(atRim||lidarMargin(east,south)>=0)&&document.currentScript?.dataset?.lidar;
 let lidar=null,manualDEM=false;
 function lidarSampler(rows){
  function pixel(i,j){return rows[j>>8][(j&255)*8192+i]}
@@ -52,11 +57,12 @@ async function loadLidar(){
  if(!manualDEM)lidar=sample
 }
 function wideHeight(x,z){
- if(lidar&&x>=-6000&&x<=2300&&z>=-2400&&z<=3600){
-   const h=lidar(x,z);
+ if(lidar){
+   const u=lidarX(x),v=lidarZ(z),margin=lidarMargin(u,v);
+   if(margin<=-192)return backgroundHeight(x,z);
+   const h=lidar(u,v);
    if(Number.isFinite(h)){
      // Blend only beyond the union of all possible one-metre block squares.
-     const margin=min(x+5680,2000-x,z+2000,3250-z);
      if(margin<=0){
        const t=clamp(-margin/192,0,1);
        return mix(h,backgroundHeight(x,z),t*t*(3-2*t))

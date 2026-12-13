@@ -221,5 +221,12 @@ function showFeature(element,f){
 function localImagery(x,y){
  const label=photo&&max(abs(x),abs(y))<=1000?'USGS NAIP':'Synthetic colors';
  const source=$('source');
- if(source.textContent)source.textContent=source.textContent.replace(/USGS NAIP|Synthetic colors/,label)
+ if(source.textContent){
+   let text=source.textContent.replace(/USGS NAIP|Synthetic colors/,label);
+   if(!area.rim&&lidar){
+     text=text.replace('USGS 3DEP 1 m + ','');
+     if(lidarMargin(lidarX(x),lidarZ(y))>=0)text='USGS 3DEP 1 m + '+text
+   }
+   if(source.textContent!==text)source.textContent=text
+ }
 }

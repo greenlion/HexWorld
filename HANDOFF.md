@@ -74,3 +74,9 @@ work/driving.js handles search, route geometry and the map. work/build.py inject
 ## Sloped roads
 
 Roads and road bridge decks use fractional heights. In work/engine.js each road vertex averages the adjacent road samples, including across chunk boundaries. Detail instance codes 6–9 carry six corner heights for asphalt, gravel and their deck variants. Walking and work/car.js sample the same four triangles as WebGL. Block terrain and explicit voxel edits keep their existing geometry. Grades follow interpolated DEM and deck estimates. Coverage gaps, crossings and manually edited cells can still interrupt the slope. work/driving-test.cjs checks a 7% grade through a bridge and two chunk boundaries. Safari verified the uphill view on Taylor Street in San Francisco.
+
+## Grand Canyon northbound crossing
+
+At 36.06931, -112.10743 the viewer has left the bundled OSM window. The material functions in work/locations.js and the shaders in work/engine.js now use a geographic fade around the central canyon and the 2,165 m Visitor Center elevation for generated strata. The 2D map uses the same classification. The active tile center still determines flight limits and elevation streaming. Rock colors and tree placement are estimates.
+
+When a custom spawn is inside the South Rim 3DEP footprint, work/wide.js transforms the local coordinates back to the lidar grid and keeps its separate edit keys. At the reported location the lidar elevation is approximately 1,518 m. Run node work/canyon-test.cjs to check the northbound crossing, successive windows, return to the rim, direct spawn and vegetation elsewhere.

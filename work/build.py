@@ -60,10 +60,12 @@ view=view[:a1]+""" let code=mappedAt(x,y);
 """+view[b1:]
 view=view[:view.index('code===1?')]+"code?.bridge?'#c3ad8a':code?code.color:"+view[view.index("rgb?'rgb("):]
 view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
-view=view.replace(' if(cliff&&!rgb',""" if(!area.rim&&!code&&!changed){
+view=view.replace('origin=wideHeight(0,0)','origin=rimElevation').replace('let cliff=h<origin-32','let canyon=canyonCell(x,y),cliff=canyon&&h<origin-32')
+view=view.replace(' if(cliff&&!rgb',""" if(!canyon&&!code&&!changed){
    green=canGrow(h)&&sin(x/78)+sin(y/71)+rand>-.2;
    col=canGrow(h)?(green?'#576e42':'#888953'):'rgb('+(115+shade)+','+(113+shade)+','+(109+shade)+')'
  }else if(cliff&&!rgb""")
+view=view.replace('!changed&&green&&rand','!changed&&!cliff&&green&&rand')
 s=s[:a]+view+s[b:]
 s=s.replace('cx=clamp(a+(x-e.clientX)/z,-1000,1000);cy=clamp(b+(y-e.clientY)/z/pitch,-1000,1000)', 'cx=a+(x-e.clientX)/z;cy=b+(y-e.clientY)/z/pitch')
 s=s.replace('drag=null;if(moved)return;', 'drag=null;if(moved){followPosition(cx,cy);return}')
@@ -93,6 +95,8 @@ s=s.replace(" $('undo').disabled", """ if(!area.rim){
    $('layers').textContent=source+'. '+(regional||dem?'Elevations are interpolated to one-metre hexes. ':'Terrain is generated. ')+
      'The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
  }
+ if(!area.rim&&lidar)$('layers').textContent+=' Within South Rim lidar coverage, USGS 3DEP one-metre elevations take precedence and blend into the surrounding terrain at the edge.';
+ if(canyonCover(area.x,area.z)>0)$('layers').textContent+=' Canyon rock bands and vegetation are generated from elevation and location.';
  $('layers').textContent+=' Water follows mapped shorelines and channels. Ocean level is 0 m. Inland levels, narrow channel widths and ripples are estimated. Water is a static surface.';
  if(!area.waterReady&&!loading)$('source').textContent+=' · Limited distant water';
  if(destination)$('source').textContent='Loading next area · '+$('source').textContent;

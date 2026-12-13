@@ -28,7 +28,22 @@ const placeName=places.find(([,a,b])=>a===startLat&&b===startLon)?.[0]||(atRim?'
 const storageKey=key=>atRim?key:key+':'+lat+','+lon;
 // Heuristic only. Tile elevations do not include land cover.
 const treeLine=Math.max(0,3900-32*Math.abs(lat)-90*Math.max(0,Math.abs(lat)-45));
-function canGrow(h){return atRim||(h>0&&h<treeLine)}
+function canGrow(h){return h>0&&h<treeLine}
+// Generated South Rim rock colors. Anchor both the stratum heights and the
+// transition to geography, independent of the current elevation tile window.
+// The ellipse fades across the surrounding plateaus. It is not land-cover data.
+const rimElevation=2165;
+const canyonX=(rimLon-lon)*mx,canyonZ=(lat-36.15)*my;
+const canyonScaleX=1/(.32*mx),canyonScaleZ=1/(.18*my);
+function canyonCover(x,z){
+ const dx=(x-canyonX)*canyonScaleX,dz=(z-canyonZ)*canyonScaleZ;
+ const t=Math.max(0,Math.min(1,(1-dx*dx-dz*dz)/.51));
+ return t*t*(3-2*t)
+}
+function canyonCell(x,z){
+ const cover=canyonCover(x,z);
+ return cover===1||(cover>0&&hash(Math.round(x),Math.round(z)+7919)<cover)
+}
 function coordinates(x,z){
  let a=lat-z/my,b=lon+x/mx;
  if(Math.abs(a)>90){a=Math.sign(a)*180-a;b+=180}

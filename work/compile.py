@@ -46,6 +46,8 @@ for k,p in enumerate(progs):
  G.glUniform1f(u('aspect'),c_float(1.6))
  if k==0:G.glDrawArrays(4,0,3);continue
  G.glEnable(0xb71);G.glUniform3f(u('eye'),c_float(X),c_float(Y),c_float(Z));G.glUniform2f(u('center'),c_float(X),c_float(Z));G.glUniform1f(u('span'),c_float(halfSpan));G.glUniform1f(u('datum'),c_float(datum))
+ G.glUniform2f(u('canyonOrigin'),c_float(canyonX),c_float(canyonZ))
+ G.glUniform2f(u('canyonScale'),c_float(canyonScaleX),c_float(canyonScaleZ))
  for j in range(len(surfaces) if k==1 else 6):
   vao=I();G.glGenVertexArrays(1,byref(vao));G.glBindVertexArray(vao)
   if k==1:

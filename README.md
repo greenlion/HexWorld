@@ -32,6 +32,7 @@ node work/location-test.cjs
 node work/vector-test.cjs
 node work/travel-test.cjs
 node work/driving-test.cjs
+node work/canyon-test.cjs
 ```
 
 Edit the source template in `outputs/South-Rim.html` and the modules in `work/`. The build regenerates `rim/dist/index.html`, `outputs/South-Rim-LOD-Fixed.html` and `work/check3.js`. The Node tests mock WebGL. Check graphics changes in a browser as well.

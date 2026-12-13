@@ -73,7 +73,7 @@ void main(){
  tint=kind==2.5?rgb:rgb*(surface?light/255.:light);
 }`,`
 in vec3 world;in vec3 tint;in float dist;flat in float side;flat in float kind;in vec2 local;
-uniform vec3 eye;uniform vec2 center;uniform float span;uniform float datum;uniform float globalTerrain;out vec4 color;
+uniform vec3 eye;uniform vec2 center;uniform float span;uniform float datum;uniform vec2 canyonOrigin,canyonScale;out vec4 color;
 float grain(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 void main(){
  vec2 sep=abs(world.xz-center);
@@ -96,7 +96,8 @@ void main(){
  if(kind==0.&&side>.5){
  float t=datum-world.y;
  c=mix(vec3(.74,.353,.217),vec3(.97,.70,.44),.5+.5*sin(t*.215+sin(t*.53)))*(.56+.55*tint.r);
- if(globalTerrain>0.)c=tint*.82;
+ vec2 offset=(world.xz-canyonOrigin)*canyonScale;
+ c=mix(c,tint*.82,smoothstep(.49,1.,dot(offset,offset)));
  c*=.92+.08*cos(t*3.14159);}
  if(kind==1.&&side>.5&&mod(world.y,4.)>1.8&&mod(world.x+world.z,4.)<2.7)c=vec3(.16,.285,.325);
  if(kind<3.){
@@ -133,7 +134,7 @@ void main(){
 in vec3 loc;
 uniform sampler2D waterMap;
 uniform vec2 mapCenter;
-uniform float datum;uniform float globalTerrain;uniform vec3 eye;uniform vec2 center;uniform float span;out vec4 color;
+uniform float datum;uniform vec2 canyonOrigin,canyonScale;uniform vec3 eye;uniform vec2 center;uniform float span;out vec4 color;
 void main(){
  vec2 sep=abs(loc.xz-center);
  if(max(sep.x,sep.y)<span)discard;
@@ -145,9 +146,11 @@ void main(){
  float cover=smoothstep(.8,.995,N.y)*(1.-smoothstep(18.,170.,depth));
  float vegetationMix=.5+.25*sin(loc.x*.012+loc.z*.017)+.25*cos(loc.z*.021);
  vec3 base=mix(rock,mix(vec3(.36,.405,.239),vec3(.72,.59,.389),vegetationMix),cover);
- if(globalTerrain>0.){
+ vec2 offset=(loc.xz-canyonOrigin)*canyonScale;
+ float outside=smoothstep(.49,1.,dot(offset,offset));
+ if(outside>0.){
    float green=smoothstep(.65,.99,N.y)*(1.-smoothstep(1800.,3200.,loc.y));
-   base=mix(vec3(.47,.46,.44),vec3(.29,.41,.23),green)*(.9+.2*vegetationMix);
+   base=mix(base,mix(vec3(.47,.46,.44),vec3(.29,.41,.23),green)*(.9+.2*vegetationMix),outside);
  }
  float lit=.46+.63*max(0.,dot(N,normalize(vec3(-.6,.78,-.43))));
  vec3 c=base*lit;
@@ -225,13 +228,13 @@ function addr(x,z){
 function sections(i,j,h=soil(i,j)){
  let x=i+(j&1)*.5,z=j*row,key=j*16384+i;
  const f=osm?.at(i,j),deck=osm?.decks.get(key);
- let a=hash(round(x*2),round(z*2)),cliff=h<datum-32;
+ let a=hash(round(x*2),round(z*2)),canyon=canyonCell(x,z),cliff=canyon&&h<rimElevation-32;
  let rgb=photo&&max(abs(x),abs(z))<=1000&&photo(x,z),forest=rgb?rgb[1]>rgb[0]*.94&&rgb[1]>rgb[2]*1.05&&rgb[0]<135:!cliff&&sin(x/78)+sin(z/71)+a>-.2;
  let base=rgb?rgb.map(c=>.12+.85*c/255):forest?[.59,.55,.33]:[.86,.685,.455];
- if(!area.rim){
+ if(!canyon){
    forest=canGrow(h)&&sin(x/78)+sin(z/71)+a>-.2;
    base=canGrow(h)?(forest?[.34,.46,.26]:[.55,.56,.35]):[.49,.48,.46]
- }else if(cliff)base=[[.69,.32,.22],[.84,.48,.31],[.93,.68,.47],[.71,.38,.26]][floor(abs(h-datum)/29)%4];
+ }else if(cliff)base=[[.69,.32,.22],[.84,.48,.31],[.93,.68,.47],[.71,.38,.26]][floor(abs(h-rimElevation)/29)%4];
  if(f)base=f.rgb;
  let list=[[-16000,h,base.map(c=>c*(.91+a*.15)),f?.wet?5:f?2:0]];
  if(deck){
@@ -250,7 +253,7 @@ function sections(i,j,h=soil(i,j)){
      osm.at(i+odd,j+1)!==f||osm.at(i+odd-1,j+1)!==f;
    if(wall&&(!roof||(i+j)%5===0))list.push([h,h+f.height-1,tank?[.61,.61,.56]:[.85,.68,.48],tank?2:1]);
    list.push([h+f.height-1,h+f.height,tank?[.73,.72,.68]:[.29,.405,.411],2]);
- }else if(!deck&&!f&&forest&&a<.016&&(!area.rim||!cliff)){
+ }else if(!deck&&!f&&forest&&a<.016&&!cliff){
  let t=4+floor(hash(i+5,j)*5);
  list.push([h,h+2,[.37,.235,.144],3,.43,.35],[h+1,h+t*.78,[.165,.32,.21],4,3.7,.25],[h+t*.42,h+t,[.24,.405,.259],4,2.8,.06])
  }
@@ -486,7 +489,8 @@ function render(){
  for(let p of [sky,land,landscape]){
  let u=name=>gl.getUniformLocation(p,name);gl.useProgram(p);gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
  if(p===sky){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,3);continue}
- gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),X,Y,Z);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),datum);gl.uniform1f(u('globalTerrain'),area.rim?0:1);
+ gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),X,Y,Z);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
+ gl.uniform2f(u('canyonOrigin'),canyonX,canyonZ);gl.uniform2f(u('canyonScale'),canyonScaleX,canyonScaleZ);
  if(p===landscape){
    bindWater();gl.uniform2f(u('mapCenter'),area.x,area.z);
    for(let ring of rings){gl.bindVertexArray(ring.vao);gl.drawElements(gl.TRIANGLES,ring.count,gl.UNSIGNED_INT,0)}
