@@ -2,4 +2,4 @@ const assert=require('assert'),fs=require('fs'),window={addEventListener(){}},in
 let code=fs.readFileSync('work/check3.js','utf8').split('window.onresize=resize')[0];
 let idx=0,surfaces=[];
 gl.bufferData=(target,v)=>{if(idx>=12)surfaces.push(v instanceof Uint8Array);fs.writeFileSync('work/frame'+idx++,v)};
-eval(code.replace('render();requestAnimationFrame(frame)',`if(process.env.HEXEARTH_VIEW)$('go').onchange({target:{value:process.env.HEXEARTH_VIEW,blur(){}}});render();fs.writeFileSync('work/camera.json',JSON.stringify({X,Y,Z,tilt,yaw,datum:rimElevation,canyonX,canyonZ,canyonScaleX,canyonScaleZ,halfSpan,surfaces}))`)+';start3D()')
+eval(code.replace('render();requestAnimationFrame(frame)',`if(process.env.HEXEARTH_VIEW)$('go').onchange({target:{value:process.env.HEXEARTH_VIEW,blur(){}}});models.clear();modelMap=osm;modelX=X;modelZ=Z;render();fs.writeFileSync('work/camera.json',JSON.stringify({X,Y,Z,tilt,yaw,datum:rimElevation,canyonX,canyonZ,canyonScaleX,canyonScaleZ,halfSpan,surfaces}))`)+';start3D()')

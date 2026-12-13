@@ -50,6 +50,32 @@ Open [the viewer](http://127.0.0.1:8000/) in a WebGL 2 browser. Press **L** to c
 
 Edits are stored in the browser. Address searches send text to Photon and route planning sends coordinates to OSRM. Both features require a network connection.
 
+## Third-person walking and structures
+
+Choose **Plaza · on foot** for the over-the-shoulder view, or press **F** to
+switch between flight and walking. Use WASD, drag to look, and press Space
+to jump. The camera pulls forward around walls and ceilings. Open entrances
+have a projecting canopy. Walk up the steps where there is room for a stairwell.
+
+Nearby buildings use mapped outlines and estimated interiors. Mapped floor
+counts take priority when compatible with the building height. Otherwise the
+viewer estimates the count from height. The detailed models load within about
+135 m and remain until about 160 m. Large or dense scenes use a geometry
+budget. Distant structures, tanks and oversized models retain simplified geometry.
+
+The **Dig** and **Undo** controls in 3D update a simplified support model.
+Each floor panel transfers a game load through posts or neighboring panels.
+Overloaded panels fall and leave rubble. Undo and reload recompute the result
+from the 3D edit history. Post locations, capacities, load transfer, stairways,
+glass and rubble are generated for gameplay. The model does not predict real
+structural behavior. Falling pieces have no collision response against the
+player. Settled debris participates in walking and picking.
+
+Press **M** and select **▥** to inspect a mapped building. Pan its footprint
+under the amber dot to see the floor count and last simulated support state.
+The map has distance rings every 200 m up to 1 km. The 2D editor still has
+its own edit history.
+
 ## Data and resolution
 
 The one-metre hex size is independent of the elevation source. The standalone viewer uses interpolated online elevations and labeled fallback terrain. The optional [PostGIS Raster backend](backend/README.md) adds ASTER elevation and USGS 3DEP one-metre lidar at the South Rim. Large raster files and local database snapshots are excluded from Git.
@@ -69,8 +95,16 @@ node work/vector-test.cjs
 node work/travel-test.cjs
 node work/driving-test.cjs
 node work/canyon-test.cjs
+node work/structure-test.cjs
 ```
 
 Edit the source template in `outputs/South-Rim.html` and the modules in `work/`. The build regenerates `rim/dist/index.html`, `outputs/South-Rim-LOD-Fixed.html` and `work/check3.js`. The Node tests mock WebGL. Check graphics changes in a browser as well.
+
+The build injects `work/structures.js` and `work/architecture.js` into the 3D
+engine and `work/survey.js` into the map. To check shader compilation and
+linking with Linux EGL or the original Mac ANGLE setup, run
+`python3 work/compile.py rim/dist/index.html --shaders-only`. The optional
+capture replay covers terrain only. Check detailed structures in a WebGL 2
+browser.
 
 See [deployment instructions](deploy/README.md) for the read-only Nginx snapshot and [development notes](HANDOFF.md) for project history.

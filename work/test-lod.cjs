@@ -21,8 +21,11 @@ assert.equal(mappedAt(0,9).id,'way/144432989');
 const visitorLabel=osm.labels.find(l=>l.f===mappedAt(0,9));
 assert.equal(visitorLabel.text,'8 South Entrance Road');
 assert.equal(mappedAt(visitorLabel.x,visitorLabel.z),visitorLabel.f);
-assert.equal(sections(...addr(0,9)).length,2);
-assert.equal(sections(...addr(0,0)).length,3);
+const visitor=mappedAt(0,9);
+assert.equal(sections(...addr(0,9)).length,1); // terrain only under a polygon structure
+assert(models.has(visitor)&&models.get(visitor).windows>0);
+assert.equal(ground(0,9),visitor.floor+visitor.height);
+assert(visitor.plan.door&&visitor.plan.stair);
 assert.equal(ground(0,9),ground(3,10));
 assert.equal(mappedAt(-2466,267).tags.building,'train_station');
 assert.equal(mappedAt(-1180,448).tags.name,'Park Headquarters');

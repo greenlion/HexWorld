@@ -225,6 +225,7 @@ function addr(x,z){
  for(let k=j-1;k<=j+1;k++){let u=x-(k&1)*.5,i=round(u),d=(u-i)**2+(z-k*row)**2;if(d<best){best=d;a=[i,k]}}
  return a
 }
+// BUILDINGS
 function sections(i,j,h=soil(i,j)){
  let x=i+(j&1)*.5,z=j*row,key=j*16384+i;
  const f=osm?.at(i,j),deck=osm?.decks.get(key);
@@ -246,7 +247,7 @@ function sections(i,j,h=soil(i,j)){
    const track=osm.tracks.get(key),top=deck?deckTop(deck):track.grade;
    list.push([deck?top:h,top+.12,track.detail,2.5])
  }
- if(f?.height){
+ if(f?.height&&!models.has(f)&&!f.damage){
    const odd=j&1,roof=f.tags.building==='roof',tank=f.tags.building==='storage_tank';
    const wall=osm.at(i-1,j)!==f||osm.at(i+1,j)!==f||
      osm.at(i+odd,j-1)!==f||osm.at(i+odd-1,j-1)!==f||
@@ -436,22 +437,30 @@ function drawBlocks(basis,aspect){
    }
  }
 }
-function ground(x,z,limit=Infinity){
+function ground(x,z,limit=Infinity,terrainLimit=limit){
  let [i,j]=addr(x,z),h=-Infinity;
  const paved=pavement(x,z,i,j);
- if(paved!==undefined&&paved<=limit)return paved;
- for(let [l,u,c,t] of sections(i,j))if((t<3||t===5)&&u<=limit)h=max(h,u);return h
+ if(paved!==undefined&&paved<=terrainLimit)return paved;
+ for(const [f,m] of models)if(closeTo(f,x,z,1))
+   for(const p of m.parts)if(p.y+p.h<=limit&&p.y+p.h>h&&containsPart(p,x,z))h=p.y+p.h;
+ for(let [l,u,c,t] of sections(i,j))if((t<3||t===5)&&u<=terrainLimit)h=max(h,u);return h
 }
 function hit(range=74){
  let prev;
+ const [ex,ey,ez]=viewpoint();
  for(let t=.18;t<range;t+=.085){
- let x=X+t*sin(yaw)*cos(tilt),y=Y+t*sin(tilt),z=Z-t*cos(yaw)*cos(tilt),[i,j]=addr(x,z);
- let target=[i,j,floor(y)];if(sections(i,j).some(([l,u])=>y>=l&&y<u))return [target,prev];prev=target
+ let x=ex+t*sin(yaw)*cos(tilt),y=ey+t*sin(tilt),z=ez-t*cos(yaw)*cos(tilt),[i,j]=addr(x,z);
+ let target=[i,j,floor(y)];const part=contact(x,z,y,y+.001);
+ if(part){
+   if(tool===1&&part.pick)target=[...addr(...part.pick),floor(y)];
+   return [target,prev]
+ }
+ if(sections(i,j).some(([l,u])=>y>=l&&y<u))return [target,prev];prev=target
  }
 }
 function persist(edit){
  try{localStorage[storageKey('rimVolume2')]=JSON.stringify(log)}catch{$('note3').textContent='Session only'}
- rebuildEdits();refresh(edit)
+ rebuildEdits();refresh(edit);rebuildModels(edit===log.at(-1))
 }
 function edit(){
  let ray=hit(),p=ray?.[tool===2?1:0];
@@ -465,31 +474,41 @@ function edit(){
 let presetAltitude=null;
 function place(x,z,alt,angle,pitch){
  presetAltitude=alt;
- X=x;Z=z;Y=ground(X,Z)+alt;yaw=angle;tilt=pitch;vy=0;walk=alt<2;dirty=true;sync()
+ X=x;Z=z;updateModels();Y=ground(X,Z)+alt;yaw=angle;tilt=pitch;vy=0;walk=alt<2;dirty=true;sync()
 }
-function sync(){$('fly3').textContent=walk?'Walk':'Fly';$('fly3').title=walk?'Switch to flight':'Switch to walking';$('note3').textContent=walk?'WASD move · Space jump · Drag to look':'WASD fly · Q / E down / up · Shift boost · Click to inspect'}
+function sync(){$('fly3').textContent=walk?'Walk':'Fly';$('fly3').title=walk?'Switch to flight':'Switch to walking';$('note3').textContent=walk?'Third person · WASD move · Space jump · Drag to look':'WASD fly · Q / E down / up · Shift boost · Click to inspect'}
 function toggle(){presetAltitude=null;walk=!walk;if(walk)Y=ground(X,Z)+1.72;vy=0;sync();dirty=true}
 function move(dt){
  let k=a=>+keys.has(a),f=k('KeyW')-k('KeyS'),r=k('KeyD')-k('KeyA'),v=k('KeyE')-k('KeyQ'),speed=dt*(walk?5:22)*(k('ShiftLeft')||k('ShiftRight')?3:1);
- if(!f&&!r&&!v&&(!walk||(!vy&&!k('Space')&&abs(Y-ground(X,Z,Y+.1)-1.72)<.001)))return;
+ if(walkingNow&&(!walk||!f&&!r)){walkingNow=false;dirty=true}
+ if(!f&&!r&&!v&&(!walk||(!vy&&!k('Space')&&abs(Y-ground(X,Z,Y-1.38,Y-.66)-1.72)<.001)))return;
  presetAltitude=null;
  let nx=X+speed*(f*sin(yaw)+r*cos(yaw)),nz=Z+speed*(-f*cos(yaw)+r*sin(yaw));
  if(walk){
  let blocked=sections(...addr(nx,nz)).some(([lo,hi,,t])=>(t<3||t===5)&&lo<Y+.08&&hi>Y-.66);
- if(!blocked){X=nx;Z=nz}
- let g=ground(X,Z,Y+.1)+1.72;if(k('Space')&&Y<=g+.01)vy=6;
- vy-=17*dt;Y=max(g,Y+vy*dt);if(Y===g)vy=0
+ if(!blocked){
+   const steps=max(1,ceil(Math.hypot(nx-X,nz-Z)/.11)),dx=(nx-X)/steps,dz=(nz-Z)/steps;
+   for(let i=0;i<steps;i++){
+     if(contact(X+dx,Z+dz,Y-1.38,Y+.04,.12))break;
+     X+=dx;Z+=dz;walkingNow=true;stridePhase+=Math.hypot(dx,dz)*2.8;
+     const foot=ground(X,Z,Y-1.38,Y-.66);
+     if(foot>Y-1.72)Y=foot+1.72
+   }
+ }
+ let g=ground(X,Z,Y-1.38,Y-.66)+1.72;if(k('Space')&&Y<=g+.01)vy=6;
+ vy-=17*dt;if(vy>0&&contact(X,Z,Y+.03,Y+.08+vy*dt))vy=0;Y=max(g,Y+vy*dt);if(Y===g)vy=0
  }else{X=nx;Z=nz;Y=clamp(Y+v*speed,datum-810,datum+3200)}
  dirty=true
 }
 function render(){
  followPosition(X,Z);
+ updateModels();const eye=viewpoint(),[ex,ey,ez]=eye;
  stream();let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
  gl.viewport(0,0,screen.width,screen.height);gl.clear(gl.DEPTH_BUFFER_BIT);
  for(let p of [sky,land,landscape]){
  let u=name=>gl.getUniformLocation(p,name);gl.useProgram(p);gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
  if(p===sky){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,3);continue}
- gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),X,Y,Z);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
+ gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
  gl.uniform2f(u('canyonOrigin'),canyonX,canyonZ);gl.uniform2f(u('canyonScale'),canyonScaleX,canyonScaleZ);
  if(p===landscape){
    bindWater();gl.uniform2f(u('mapCenter'),area.x,area.z);
@@ -499,15 +518,16 @@ function render(){
  gl.uniform2f(u('gridOrigin'),area.x,round(area.z/row));
  drawBlocks(basis,screen.width/screen.height)
  }
+ drawArchitecture(eye,basis);
  drawAddresses($('roofs3'),(x,y,z)=>{
-   if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-X,y-Y,z-Z,innerWidth,innerHeight)
- },({x,z,f})=>roofVisible(X,Y,Z,x-X,f.floor+f.height+1-Y,z-Z));
+   if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-ex,y-ey,z-ez,innerWidth,innerHeight)
+ },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,f.floor+f.height+1-ey,z-ez));
  localImagery(X,Z);
  $('coords3').textContent=coordinates(X,Z)+'  /  '+round(Y)+' m';
  $('bearing').textContent=['N','NE','E','SE','S','SW','W','NW'][(round(yaw*4/Math.PI)%8+8)%8]+'  '+String((round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
  dirty=false
 }
-function frame(t){let dtCar=(t-last)/1000,dt=min(.05,dtCar);last=t;if(active){if(journey)advanceCar(min(.25,dtCar));else move(dt);if(dirty)render()}requestAnimationFrame(frame)}
+function frame(t){let dtCar=(t-last)/1000,dt=min(.05,dtCar);last=t;if(active){advanceFailure(dt);if(journey)advanceCar(min(.25,dtCar));else move(dt);if(dirty)render()}requestAnimationFrame(frame)}
 function size(){let d=min(1.5,devicePixelRatio);screen.width=round(innerWidth*d);screen.height=round(innerHeight*d);dirty=true}
 window.addEventListener('resize',size);
 let pointer;
@@ -546,7 +566,7 @@ $('go').onchange=e=>{let n=+e.target.value;if(n===8||!atRim){
    place(spawnX,spawnZ,n===1?1.72:n===3?560:65,0,n===1?0:n===3?-1.55:-.54);
    e.target.blur();return
  }
- if(n===0)place(18,53,29,-.33,-.49);if(n===1)place(0,24,1.72,0,0);if(n===2){place(65,-275,datum-ground(65,-275)+110,0,-.15);presetAltitude=null}if(n===3)place(0,0,560,0,-1.55);
+ if(n===0)place(18,53,29,-.33,-.49);if(n===1)place(0,26,1.72,0,-.15);if(n===2){place(65,-275,datum-ground(65,-275)+110,0,-.15);presetAltitude=null}if(n===3)place(0,0,560,0,-1.55);
  if(n===4)place(-2452,316,22,-.32,-.48);
  if(n===5)place(-3289,302,9,2.60,-.53);
  if(n===6)place(-1049,1873,10,1.96,-.5);
@@ -556,7 +576,12 @@ $('go').onchange=e=>{let n=+e.target.value;if(n===8||!atRim){
  e.target.blur()};
 function mapToggle(){
  presetAltitude=null;active=!active;keys.clear();document.body.classList.toggle('flat',!active);
- if(!active){playCar(false);cx=X;cy=Z;z=1.4;resize();schedule()}else if(journey){positionCar()}else{X=cx;Z=cy;Y=ground(X,Z)+(walk?1.72:32);dirty=true}
+ if(!active){playCar(false);cx=X;cy=Z;z=1.4;resize();schedule()}else if(journey){positionCar()}else{
+   const stayed=walk&&X===cx&&Z===cy;
+   X=cx;Z=cy;updateModels();
+   if(!stayed)Y=ground(X,Z)+(walk?1.72:32);
+   dirty=true
+ }
 }
 $('flat3').onclick=$('return3').onclick=mapToggle;$('layers3').onclick=$('data').onclick;
 let lastWater=area.water;
@@ -564,7 +589,7 @@ let lastLayers=[dem,photo,osm,regional,lidar,area];
 window.layerChange=()=>{
  if(area.water!==lastWater){lastWater=area.water;clearRings();dirty=true}
  let layers=[dem,photo,osm,regional,lidar,area];if(layers.every((v,i)=>v===lastLayers[i]))return;
-const moved=area!==lastLayers[5];lastLayers=layers;refitStructures();let old=datum;refresh();
+const moved=area!==lastLayers[5];lastLayers=layers;refitStructures();updateModels();rebuildModels();let old=datum;refresh();
  if(journey)positionCar();else if(walk||presetAltitude!==null)Y=ground(X,Z)+(walk?1.72:presetAltitude);else if(!moved)Y+=datum-old};
 rebuildEdits();size();if(requested)place(spawnX,spawnZ,65,0,-.54);else place(18,53,29,-.33,-.49);
 // CAR CONTROLS

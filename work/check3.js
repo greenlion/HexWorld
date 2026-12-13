@@ -322,7 +322,7 @@ function draw(){if(!document.body.classList.contains('flat')){pending=false;retu
  }
  picks.push([X,Y,x,y,top])
  }}
- localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);
+ localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);inspectMap(sx,sy);
  drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);
  let pin=$('pin');pin.style.left=sx(spawnX)+'px';pin.style.top=sy(spawnZ,wideHeight(spawnX,spawnZ)+8)-20+'px';pin.hidden=mode!==0||z>7
 }
@@ -386,6 +386,12 @@ function dimensions(f){
    const levels=Number(t['building:levels']);
    const standard={roof:4,garage:4,storage_tank:6,hotel:9,apartments:9,train_station:8,toilets:4};
    f.height=round(Number(t.height)||levels*3.3||standard[t.building]||7);
+   f.levels=t.building==='roof'?1:clamp(round(levels||f.height/3.4),1,max(1,floor(f.height/2.6)));
+   const extent=f.extent={west:Infinity,east:-Infinity,north:Infinity,south:-Infinity};
+   for(const ring of f.rings)for(const [x,z] of ring){
+     extent.west=min(x,extent.west);extent.east=max(x,extent.east);
+     extent.north=min(z,extent.north);extent.south=max(z,extent.south)
+   }
    f.source=f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
  }else{
    const widths={motorway:12,trunk:10,secondary:8,minor:6,primary:8,tertiary:7,residential:6,unclassified:5,service:4,track:3,cycleway:3,steps:1.5};
@@ -539,7 +545,10 @@ function describe(f){
  if(f.bridge)parts.push('bridge · estimated clearance');
  if(f.numbers)parts.push('House '+[...f.numbers].join(', '));
  if(t['addr:street']||t['addr:housenumber'])parts.push([t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' '));
- if(f.height)parts.push(f.height+' m ('+f.source+')');
+ if(f.height){
+   parts.push(f.height+' m ('+f.source+')',f.levels+' floors · '+(t['building:levels']?'mapped count':'estimated count'));
+   if(f.damage)parts.push(round(100*f.damage)+'% of bays collapsed')
+ }
  else if(!f.area)parts.push(f.width+' m '+(Number(t.width)?'mapped':'estimated')+' width');
  if(t.surface)parts.push(t.surface);
  if(t.gauge)parts.push(t.gauge+' mm gauge');
@@ -1017,6 +1026,37 @@ function readDEM(buf){
  if(abs(sample(0,0)-2160)>160)throw Error();return sample
 }
 $('file').onchange=async e=>{try{let file=e.target.files[0];if(!/N36W113/i.test(file.name))throw Error();dem=readDEM(await file.arrayBuffer());manualDEM=true;lidar=null;aster='ASTER GDEM · local file';update()}catch{alert('Choose the original uncompressed ASTGTM V3 N36W113 DEM .tif file.')}}
+// Map-only readout of the current 3D support simulation.
+let inspection=false;
+function inspectMap(sx,sy){
+ if(!inspection)return;
+ const x=sx(cx),y=sy(cy,wideHeight(cx,cy));
+ ctx.save();ctx.strokeStyle='#e4fffa';ctx.lineWidth=1.5;
+ ctx.font='bold 12px system-ui';ctx.textAlign='center';
+ for(let m=200;m<=1000;m+=200){
+   const r=m*z;
+   ctx.beginPath();ctx.ellipse(x,y,r,r*pitch,0,0,2*Math.PI);ctx.stroke();
+   ctx.fillStyle='#102221';ctx.fillRect(x-30,y-r*pitch-10,60,20);
+   ctx.fillStyle='#e4fffa';ctx.fillText(m+' m',x,y-r*pitch+4)
+ }
+ ctx.fillStyle='#ffbf7c';ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill();
+ ctx.restore();
+ const f=mappedAt(cx,cy);
+ $('structureName').textContent=f?.height?f.tags.name||'Mapped building':'Pan to a building';
+ $('structureInfo').textContent=f?.height?describe(f):'Center a footprint on the amber dot.';
+ const plan=f?.plan;
+ $('supportInfo').textContent=plan&&f.damage!==undefined?
+   [...plan.bays.values()].filter(b=>b.posts[0]).length+' of '+plan.bays.size+' ground posts intact · '+round(100*f.damage)+'% of bays affected':
+   'Visit in 3D to simulate nearby structures.'
+}
+$('survey').onclick=()=>{
+ inspection=!inspection;
+ $('surveyPanel').hidden=!inspection;
+ $('survey').classList.toggle('on',inspection);
+ if(inspection){pitch=1;lift=0;buttons[0].onclick();zoom(.7)}
+ schedule()
+};
+$('surveyClose').onclick=$('survey').onclick;
 // Explicit searches only. Keep the selected points separate from editable text.
 let journey=null;
 async function travelRequest(url,signal){
@@ -1399,6 +1439,428 @@ function addr(x,z){
  for(let k=j-1;k<=j+1;k++){let u=x-(k&1)*.5,i=round(u),d=(u-i)**2+(z-k*row)**2;if(d<best){best=d;a=[i,k]}}
  return a
 }
+// Inside start3D. Coordinates are metres in the same local frame as the hexes.
+// Split even-odd scanline trapezoids at bay boundaries, preserving courtyards.
+function floorPlan(f){
+ const {west,east,north,south}=f.extent;
+ const cols=ceil((east-west)/6),rows=ceil((south-north)/6);
+ if(!cols||!rows||cols*rows*f.levels>1600)return;
+ const dx=(east-west)/cols,dz=(south-north)/rows,bays=new Map(),edges=[],cuts=new Set();
+ const key=(i,j)=>j*4096+i;
+ const at=(x,z)=>bays.get(key(clamp(floor((x-west)/dx),0,cols-1),clamp(floor((z-north)/dz),0,rows-1)));
+ for(let j=0;j<=rows;j++)cuts.add(north+j*dz);
+ for(const ring of f.rings)for(let i=1;i<ring.length;i++){
+   const [x,z]=ring[i-1],[u,v]=ring[i];
+   cuts.add(z);
+   edges.push({x,z,u,v,length:Math.hypot(u-x,v-z),at:y=>x+(u-x)*(y-z)/(v-z)})
+ }
+ const ys=[...cuts].sort((a,b)=>a-b);
+ for(let n=1;n<ys.length;n++){
+   const a=ys[n-1],b=ys[n],m=(a+b)/2,j=floor((m-north)/dz);
+   if(b-a<1e-5)continue;
+   const lines=edges.filter(e=>(e.z>m)!==(e.v>m)).sort((l,r)=>l.at(m)-r.at(m));
+   for(let t=1;t<lines.length;t+=2){
+     const l=lines[t-1],r=lines[t];
+     const shape=[[l.at(a),a],[r.at(a),a],[r.at(b),b],[l.at(b),b]];
+     for(let i=max(0,floor((min(l.at(a),l.at(b))-west)/dx));i<cols&&west+i*dx<max(r.at(a),r.at(b));i++){
+       const left=west+i*dx;
+       let p=clipPlan(clipPlan(shape,0,left,1),0,left+dx,-1);
+       let size=0;
+       for(let h=0;h<p.length;h++){
+         const [x,z]=p[h],[u,v]=p[(h+1)%p.length];
+         size+=((x-left)*(v-z)+(u-left)*(v-z))/2
+       }
+       if(size<.0001)continue;
+       const id=key(i,j);
+       if(!bays.has(id))bays.set(id,{id,i,j,x:left+dx/2,z:north+(j+.5)*dz,area:0,faces:[],walls:[]});
+       const bay=bays.get(id);
+       p.size=size;bay.faces.push(p);bay.area+=size
+     }
+   }
+ }
+ if(!bays.size)return;
+ let stair,door;
+ for(const b of bays.values()){
+   b.neighbors=[-1,1,-4096,4096].map(o=>bays.get(b.id+o)).filter(Boolean);
+   if(b.area>dx*dz-.01&&dx>=3.6&&dz>=3.9&&!stair)stair=b;
+   // A clipped bay's support belongs inside its largest convex panel.
+   if(b.area<dx*dz-.01){
+     const face=b.faces.reduce((a,p)=>p.size>a.size?p:a);
+     b.x=face.reduce((s,p)=>s+p[0],0)/face.length;b.z=face.reduce((s,p)=>s+p[1],0)/face.length
+   }
+ }
+ for(const e of edges){
+   const n=max(1,round(e.length/3));
+   if(e.length<.01)continue;
+   for(let k=0;k<n;k++){
+     const t=(k+.5)/n,x=e.x+t*(e.u-e.x),z=e.z+t*(e.v-e.z);
+     const b=at(x,z)||at(x+.02,z)||at(x-.02,z)||at(x,z+.02)||at(x,z-.02);
+     if(!b)continue;
+     const w={x,z,width:e.length/n,angle:Math.atan2(e.v-e.z,e.u-e.x)};
+     b.walls.push(w);
+     w.rank=z-abs(x-(west+east)/2)*.5;
+     if(w.width>1.7&&(!door||w.rank>door.rank))door=w
+   }
+ }
+ if(door)door.entry=true;
+ return {bays,stair,dx,dz,door}
+}
+function clipPlan(p,axis,edge,sign){
+ const out=[];
+ for(let i=0;i<p.length;i++){
+   const a=p[i],b=p[(i+1)%p.length],inside=v=>(v[axis]-edge)*sign>=0;
+   if(inside(a))out.push(a);
+   if(inside(a)!==inside(b)){
+     const t=(edge-a[axis])/(b[axis]-a[axis]);
+     out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])])
+   }
+ }
+ return out
+}
+// A stylized load model. Each post carries the panels above it. Adjacent
+// intact posts can bridge one missing post until their spare capacity runs out.
+function solveFrame(f,plan){
+ const {bays,stair}=plan,H=f.height/f.levels;
+ for(const b of bays.values()){
+   b.px=b.x+(b===stair?1.15:0);
+   b.mass=max(2,b.area)+b.walls.length*1.2;
+   b.posts=[];b.lost=[];b.load=0;
+   const [i,j]=addr(b.px,b.z),ops=edits.get(j*67108864+i)||[];
+   const cut=(a,c)=>ops.reduce((gone,[lo,hi,add])=>lo<c&&hi>a?(!add||gone&&!(lo<=a&&hi>=c)):gone,false);
+   for(let k=0;k<f.levels;k++){
+     const y=f.floor+k*H;
+     b.posts.push(!cut(y,y+H-.18)&&(k>0||!cut(y-1,y)))
+   }
+ }
+ // Recompute paths after each overload. Failed lower panels invalidate
+ // the columns resting on them, including upper floors on the next pass.
+ function fail(b,k){
+   // A fractured panel takes the supported stack with it.
+   for(let n=k;n<f.levels;n++)b.lost[n]=true;
+   changed=true
+ }
+ let changed=true;
+ while(changed){
+   changed=false;
+   for(const b of bays.values())b.load=0;
+   for(let k=f.levels-1;k>=0;k--){
+     for(const b of bays.values()){
+       b.live=b.posts[k]&&(!k||!b.lost[k-1])&&!b.lost[k];
+       b.incoming=b.lost[k]?0:b.load+b.mass;
+       b.load=0
+     }
+     for(const b of bays.values()){
+       if(!b.incoming)continue;
+       const path=b.live?[b]:b.neighbors.filter(n=>n.live);
+       if(!path.length){fail(b,k)}
+       else for(const n of path)n.load+=b.incoming/path.length
+     }
+     for(const b of bays.values())if(b.live&&b.load>b.mass*(f.levels-k)*1.55){
+       b.posts[k]=false;fail(b,k)
+     }
+   }
+ }
+}
+function hasCut(x,z,lo,hi){
+ const [i,j]=addr(x,z);
+ return edits.get(j*67108864+i)?.some(([l,h,add])=>!add&&h>lo&&l<hi)
+}
+const masonry=[.78,.61,.43],trim=[.24,.29,.3],pane=[.23,.68,.81,.38],stone=[.66,.64,.59];
+function construct(f,animate){
+ const plan=f.plan,H=f.height/f.levels,{stair,dz,bays}=plan;
+ const prior=new Set();
+ for(const b of bays.values())if(b.lost)prior.add(b.id+':'+b.lost.indexOf(true));
+ solveFrame(f,plan);
+ const parts=[],falling=[];
+ let out=parts,failures=0;
+ function box(x,z,y,w,d,h,color,angle=0,pick){
+   out.push({x,z,y,w,d,h,color,pick,c:cos(angle),s:sin(angle)})
+ }
+ for(const b of bays.values()){
+   const first=b.lost.indexOf(true);
+   let drop;
+   if(first>=0){
+     failures++;
+     const groundY=first?f.floor+first*H:terrainTop(b.x,b.z,f.floor);
+     const debris=[],pieces=[];
+     drop={pieces,debris,fall:0,speed:0,groundY,impact:max(.1,f.floor+first*H+H*.55-groundY),
+       distance:max(.1,f.floor+f.height-groundY),fragments:[]};
+     for(let n=0;n<min(30,5+3*(f.levels-first));n++){
+       const a=hash(n,b.id)*6.28,r=hash(b.id+31,n)*min(2.4,sqrt(b.area)*.5);
+       const x=b.x+cos(a)*r,z=b.z+sin(a)*r;
+       out=debris;
+       const y=first?groundY:terrainTop(x,z,f.floor);
+       if(y===f.floor&&hasCut(x,z,y,y+.3))continue;
+       box(x,z,y,.33+hash(n,7)*.9,.28+hash(n,4)*.46,.24+hash(n,5)*.58,n%3?stone:masonry,a)
+     }
+     if(animate&&!prior.has(b.id+':'+first)){
+       drop.fragments=debris.map((p,n)=>({p,y:p.y+.03,v:1+hash(n,b.id)*2.4,spin:hash(b.id,n)*4,angle:0}));
+       falling.push(drop)
+     }
+     else parts.push(...debris)
+   }
+   for(let k=0;k<f.levels;k++){
+     const y=f.floor+k*H,roof=k===f.levels-1;
+     out=b.lost[k]?drop.pieces:parts;
+     if(b.posts[k])box(b.px,b.z,y,.33,.33,H-.18,stone,0,[b.px,b.z]);
+     for(const w of b.walls){
+       if(f.tags.building==='roof'||hasCut(w.x,w.z,y,y+H-.2))continue;
+       const wall=(offset,base,width,h,color,depth=.19)=>box(w.x+cos(w.angle)*offset,w.z+sin(w.angle)*offset,y+base,width,depth,h,color,w.angle,[w.x,w.z]);
+       if(w.width<1.4||H<2.5){wall(0,0,w.width,H,masonry);continue}
+       const entry=w.entry&&!k,gap=entry?min(1.85,w.width-.18):w.width*.72;
+       const sill=entry?0:.84,top=entry?min(H-.25,2.45):H-.53;
+       for(const side of [-1,1])wall(side*(w.width+gap)/4,0,(w.width-gap)/2,H,masonry);
+       wall(0,top,gap,H-top,masonry);
+       if(!entry){
+         wall(0,0,gap,sill,masonry);wall(0,sill,gap,top-sill,pane,.035);
+         wall(0,sill,.065,top-sill,trim);wall(0,sill-.07,gap,.09,trim,.29)
+       }else wall(0,top, gap,.16,trim,1.25);
+       wall(0,H-.19,w.width,.19,trim,.28)
+     }
+     const run=dz-1.8;
+     let faces=b.faces;
+     if(b===stair&&!roof){
+       // A straight stair with level landings at both ends and a clear shaft.
+       const x=b.x,z=b.z,n=ceil(H/.2);
+       faces=[];
+       for(const p of b.faces){
+         const band=clipPlan(clipPlan(p,0,x-.7,1),0,x+.7,-1);
+         faces.push(clipPlan(p,0,x-.7,-1),clipPlan(p,0,x+.7,1),
+           clipPlan(band,1,z-run/2,-1),clipPlan(band,1,z+run/2,1))
+       }
+       for(let t=0;t<n;t++){
+         const v=z+run*(.5-(t+.5)/n);
+         box(x,v,y+H*(t+1)/n-.21,1.4,run/n+.01,.21,t%2?stone:[.56,.52,.46]);
+         if(t%3===0)box(x-.66,v,y+H*(t+1)/n,.055,.055,.83,trim)
+       }
+     }
+     for(const p of faces)if(p.length>=3){
+       const x=p.reduce((a,v)=>a+v[0],0)/p.length,z=p.reduce((a,v)=>a+v[1],0)/p.length;
+       if(!hasCut(x,z,y+H-.18,y+H))out.push({p,x,z,pick:[x,z],y:y+H-.18,h:.18,color:roof?[.29,.405,.411]:stone})
+     }
+   }
+ }
+ f.damage=failures/bays.size;
+ return {parts,falling}
+}
+function terrainTop(x,z,limit){
+ let top=-16000;
+ for(const [l,u] of sections(...addr(x,z)))if(u<=limit)top=max(top,u);
+ if(top===-16000)top=limit;
+ return top
+}
+function containsPart(p,x,z,pad=0){
+ if(!p.p){
+   const a=x-p.x,b=z-p.z;
+   return abs(a*p.c+b*p.s)<=p.w/2+pad&&abs(b*p.c-a*p.s)<=p.d/2+pad
+ }
+ let inside=false;
+ for(let i=0,j=p.p.length-1;i<p.p.length;j=i++){
+   const [a,b]=p.p[i],[u,v]=p.p[j];
+   if((b>z)!==(v>z)&&x<(u-a)*(z-b)/(v-b)+a)inside=!inside
+ }
+ return inside
+}
+const models=new Map();
+let modelMap,modelX=Infinity,modelZ=Infinity;
+function closeTo(f,x,z,r){
+ const b=f.extent;
+ return b&&x>=b.west-r&&x<=b.east+r&&z>=b.north-r&&z<=b.south+r
+}
+function rebuildModels(animate=false){
+ for(const [f,m] of models){
+   releaseMesh(m);
+   models.set(f,construct(f,animate))
+ }
+ dirty=true
+}
+function updateModels(){
+ if(modelMap===osm&&abs(X-modelX)<12&&abs(Z-modelZ)<12)return;
+ modelX=X;modelZ=Z;modelMap=osm;
+ const keep=new Set();
+ const distance=f=>max(0,f.extent.west-X,X-f.extent.east,f.extent.north-Z,Z-f.extent.south);
+ const near=(osm?.items||[]).filter(f=>f.height&&closeTo(f,X,Z,160));
+ near.sort((a,b)=>distance(a)-distance(b));
+ let budget=3500;
+ for(const f of near){
+   if(!f.height||f.tags.building==='storage_tank'||!closeTo(f,X,Z,models.has(f)?160:135))continue;
+   if(budget<=0&&distance(f)>15)continue;
+   f.plan??=floorPlan(f);
+   if(!f.plan)continue;
+   budget-=f.plan.bays.size*f.levels;
+   if(!models.has(f)){
+     models.set(f,construct(f,false));invalidate(f)
+   }
+   keep.add(f)
+ }
+ for(const [f,m] of models)if(!keep.has(f)){
+   releaseMesh(m);models.delete(f);invalidate(f)
+ }
+ function invalidate(f){
+   for(const [id,c] of chunks)if(closeTo(f,c.x,c.z,40))remove(id);
+   anchorX=Infinity
+ }
+}
+function contact(x,z,lo,hi,pad=0){
+ for(const [f,m] of models)if(closeTo(f,x,z,1))
+   for(const p of m.parts)if(p.y<hi&&p.y+p.h>lo&&containsPart(p,x,z,p.h<.3?0:pad))return p
+}
+function advanceFailure(dt){
+ for(const m of models.values())if(m.falling.length){
+   dirty=true;
+   for(const d of m.falling){
+     d.speed+=9.81*dt;d.fall+=d.speed*dt;
+     if(d.fall<d.impact)continue;
+     let settled=true;
+     for(const a of d.fragments){
+       if(a.rest)continue;
+       a.v-=9.81*dt;a.y+=a.v*dt;a.angle+=a.spin*dt;
+       if(a.y<=a.p.y){
+         a.y=a.p.y;a.v*=-.23;a.spin*=.4;
+         a.rest=a.v<.4
+       }
+       if(!a.rest)settled=false
+     }
+     if(settled&&d.fall>=d.distance){d.done=true;m.parts.push(...d.debris);releaseMesh(m)}
+   }
+   m.falling=m.falling.filter(d=>!d.done)
+ }
+}
+const architecture=program(`
+layout(location=0) in vec3 pos;
+layout(location=1) in vec4 paint;
+uniform vec3 eye;
+uniform mat3 basis;
+uniform float aspect;
+out vec4 tint;
+void main(){
+ vec3 v=(pos-eye)*basis;
+ gl_Position=vec4(v.x*1.52/aspect,v.y*1.52,v.z*1.0000022-.14,v.z);
+ tint=paint;
+}`,`
+in vec4 tint;out vec4 color;
+void main(){color=tint;}`);
+function mesh(parts){
+ const solid=[],glass=[];
+ for(const p of parts){
+   const {x,z,y,w,d,h,c,s,color}=p;
+   const dst=color[3]?glass:solid;
+   let path=p.p||[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[x+(w*i*c-d*j*s)/2,z+(w*i*s+d*j*c)/2]);
+   const group=p.group;
+   function vertex(v,height,light){
+     let a=v[0],b=v[1];
+     if(group){
+       const {origin,angle,pivot}=group;
+       if(angle){
+         const dz=b-pivot[1],dy=height-pivot[0];
+         height=pivot[0]+dy*cos(angle)-dz*sin(angle);b=pivot[1]+dy*sin(angle)+dz*cos(angle)
+       }
+       const u=a*cos(yaw)-b*sin(yaw);
+       b=origin[2]+a*sin(yaw)+b*cos(yaw);a=origin[0]+u;height+=origin[1]
+     }
+     dst.push(a,height,b,color[0]*light,color[1]*light,color[2]*light,color[3]||1)
+   }
+   if(dst===glass){
+     const a=[x-w*c/2,z-w*s/2],b=[x+w*c/2,z+w*s/2];
+     vertex(a,y,1);vertex(b,y,1);vertex(b,y+h,1);
+     vertex(a,y,1);vertex(a,y+h,1);vertex(b,y+h,1);
+     continue
+   }
+   for(let i=1;i+1<path.length;i++)for(const v of [path[0],path[i],path[i+1]]){
+     vertex(v,y+h,1)
+   }
+
+   for(let i=1;i+1<path.length;i++)for(const v of [path[0],path[i],path[i+1]])vertex(v,y,.53);
+   for(let i=0;i<path.length;i++){
+     const a=path[i],b=path[(i+1)%path.length];
+     const light=.76+.19*cos(Math.atan2(b[1]-a[1],b[0]-a[0])+1.1+(group?yaw:0));
+     vertex(a,y,light);vertex(b,y,light);vertex(b,y+h,light);
+     vertex(a,y,light);vertex(a,y+h,light);vertex(b,y+h,light)
+   }
+ }
+ return [solid,glass]
+}
+function uploadMesh(m){
+ const [solid,glass]=mesh(m.parts);
+ m.vao=gl.createVertexArray();m.buffer=gl.createBuffer();
+ gl.bindVertexArray(m.vao);gl.bindBuffer(gl.ARRAY_BUFFER,m.buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(solid.concat(glass)),gl.STATIC_DRAW);
+ for(let i=0;i<2;i++){
+   gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3+i,gl.FLOAT,false,28,i*12)
+ }
+ m.count=solid.length/7;m.windows=glass.length/7
+}
+function releaseMesh(m){
+ if(m.vao){gl.deleteVertexArray(m.vao);gl.deleteBuffer(m.buffer);m.vao=null}
+}
+let stridePhase=0,walkingNow=false;
+function avatar(){
+ const parts=[],origin=[X,Y-1.72,Z],boots=[.13,.16,.19],pants=[.22,.3,.36],
+ jacket=[.97,.39,.11],stripe=[1,.81,.39],pack=[.09,.31,.32],skin=[.79,.53,.37];
+ function part(x,y,z,w,h,d,color,angle=0,pivot){
+   parts.push({x,y,z,w,h,d,color,c:1,s:0,group:{origin,angle,pivot}})
+ }
+ const swing=walkingNow?sin(stridePhase)*.49:0;
+ for(const side of [-1,1]){
+   const x=side*.115,a=side*swing;
+   part(x,.1,0,.185,.71,.21,pants,a,[.81,0]);
+   part(x,.025,-.045,.205,.15,.32,boots,a,[.81,0]);
+   part(side*.278,.88,0,.145,.48,.21,jacket,-a,[1.33,0]);
+   part(side*.278,.97,0,.15,.06,.22,stripe,-a,[1.33,0]);
+   part(side*.278,.79,0,.135,.14,.16,boots,-a,[1.33,0])
+ }
+ part(0,.76,0,.43,.16,.26,pants);
+ part(0,.89,0,.44,.49,.28,jacket);
+ part(0,1.31,0,.45,.08,.29,stripe);
+ part(0,.9,.205,.34,.43,.17,pack);
+ part(0,.93,.3,.29,.16,.06,[.14,.43,.42]);
+ part(0,1.16,.3,.11,.06,.03,stripe);
+ part(0,1.38,0,.28,.26,.26,skin);
+ part(0,1.49,-.04,.309,.084,.27,boots);
+ part(0,1.57,-.02,.354,.06,.37,jacket);
+ part(0,1.63,0,.304,.1,.29,stripe);
+ return parts
+}
+function viewpoint(){
+ if(!walk)return [X,Y,Z];
+ // Move over the right shoulder to clear the reticle. Shorten the boom under ceilings.
+ const dx=-sin(yaw)*cos(tilt),dz=cos(yaw)*cos(tilt),dy=-sin(tilt);
+ let result=[X,Y,Z];
+ for(let t=.18;t<=4.5;t+=.12){
+   const x=X+(dx+.16*cos(yaw))*t,z=Z+(dz+.16*sin(yaw))*t,y=Y+(dy-.075)*t;
+   if(contact(x,z,y-.12,y+.12,.1)||sections(...addr(x,z)).some(([l,u])=>l<y+.12&&u>y-.12))break;
+   result=[x,y,z]
+ }
+ return result
+}
+function drawArchitecture(eye,basis){
+ const p=architecture,u=name=>gl.getUniformLocation(p,name);
+ gl.useProgram(p);gl.uniform3f(u('eye'),...eye);
+ gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
+ const dynamic={parts:walk&&Math.hypot(eye[0]-X,eye[2]-Z)>.62?avatar():[]};
+ for(const m of models.values())for(const d of m.falling){
+   for(const part of d.pieces){
+     const y=part.y-d.fall;
+     if(y+part.h>d.groundY)dynamic.parts.push({...part,y:max(d.groundY,y),h:min(part.h,y+part.h-d.groundY)})
+   }
+   if(d.fall>=d.impact)for(const {p,y,angle,rest} of d.fragments){
+     const a=rest?0:angle;
+     dynamic.parts.push({...p,y,c:p.c*cos(a)-p.s*sin(a),s:p.s*cos(a)+p.c*sin(a)})
+   }
+ }
+ const scene=[...models.values()];
+ if(dynamic.parts.length)scene.push(dynamic);
+ for(const m of scene){
+   if(!m.vao)uploadMesh(m);
+   gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.count)
+ }
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ for(const m of scene)if(m.windows){
+   gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,m.count,m.windows)
+ }
+ gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null);releaseMesh(dynamic)
+}
+
 function sections(i,j,h=soil(i,j)){
  let x=i+(j&1)*.5,z=j*row,key=j*16384+i;
  const f=osm?.at(i,j),deck=osm?.decks.get(key);
@@ -1420,7 +1882,7 @@ function sections(i,j,h=soil(i,j)){
    const track=osm.tracks.get(key),top=deck?deckTop(deck):track.grade;
    list.push([deck?top:h,top+.12,track.detail,2.5])
  }
- if(f?.height){
+ if(f?.height&&!models.has(f)&&!f.damage){
    const odd=j&1,roof=f.tags.building==='roof',tank=f.tags.building==='storage_tank';
    const wall=osm.at(i-1,j)!==f||osm.at(i+1,j)!==f||
      osm.at(i+odd,j-1)!==f||osm.at(i+odd-1,j-1)!==f||
@@ -1610,22 +2072,30 @@ function drawBlocks(basis,aspect){
    }
  }
 }
-function ground(x,z,limit=Infinity){
+function ground(x,z,limit=Infinity,terrainLimit=limit){
  let [i,j]=addr(x,z),h=-Infinity;
  const paved=pavement(x,z,i,j);
- if(paved!==undefined&&paved<=limit)return paved;
- for(let [l,u,c,t] of sections(i,j))if((t<3||t===5)&&u<=limit)h=max(h,u);return h
+ if(paved!==undefined&&paved<=terrainLimit)return paved;
+ for(const [f,m] of models)if(closeTo(f,x,z,1))
+   for(const p of m.parts)if(p.y+p.h<=limit&&p.y+p.h>h&&containsPart(p,x,z))h=p.y+p.h;
+ for(let [l,u,c,t] of sections(i,j))if((t<3||t===5)&&u<=terrainLimit)h=max(h,u);return h
 }
 function hit(range=74){
  let prev;
+ const [ex,ey,ez]=viewpoint();
  for(let t=.18;t<range;t+=.085){
- let x=X+t*sin(yaw)*cos(tilt),y=Y+t*sin(tilt),z=Z-t*cos(yaw)*cos(tilt),[i,j]=addr(x,z);
- let target=[i,j,floor(y)];if(sections(i,j).some(([l,u])=>y>=l&&y<u))return [target,prev];prev=target
+ let x=ex+t*sin(yaw)*cos(tilt),y=ey+t*sin(tilt),z=ez-t*cos(yaw)*cos(tilt),[i,j]=addr(x,z);
+ let target=[i,j,floor(y)];const part=contact(x,z,y,y+.001);
+ if(part){
+   if(tool===1&&part.pick)target=[...addr(...part.pick),floor(y)];
+   return [target,prev]
+ }
+ if(sections(i,j).some(([l,u])=>y>=l&&y<u))return [target,prev];prev=target
  }
 }
 function persist(edit){
  try{localStorage[storageKey('rimVolume2')]=JSON.stringify(log)}catch{$('note3').textContent='Session only'}
- rebuildEdits();refresh(edit)
+ rebuildEdits();refresh(edit);rebuildModels(edit===log.at(-1))
 }
 function edit(){
  let ray=hit(),p=ray?.[tool===2?1:0];
@@ -1639,31 +2109,41 @@ function edit(){
 let presetAltitude=null;
 function place(x,z,alt,angle,pitch){
  presetAltitude=alt;
- X=x;Z=z;Y=ground(X,Z)+alt;yaw=angle;tilt=pitch;vy=0;walk=alt<2;dirty=true;sync()
+ X=x;Z=z;updateModels();Y=ground(X,Z)+alt;yaw=angle;tilt=pitch;vy=0;walk=alt<2;dirty=true;sync()
 }
-function sync(){$('fly3').textContent=walk?'Walk':'Fly';$('fly3').title=walk?'Switch to flight':'Switch to walking';$('note3').textContent=walk?'WASD move · Space jump · Drag to look':'WASD fly · Q / E down / up · Shift boost · Click to inspect'}
+function sync(){$('fly3').textContent=walk?'Walk':'Fly';$('fly3').title=walk?'Switch to flight':'Switch to walking';$('note3').textContent=walk?'Third person · WASD move · Space jump · Drag to look':'WASD fly · Q / E down / up · Shift boost · Click to inspect'}
 function toggle(){presetAltitude=null;walk=!walk;if(walk)Y=ground(X,Z)+1.72;vy=0;sync();dirty=true}
 function move(dt){
  let k=a=>+keys.has(a),f=k('KeyW')-k('KeyS'),r=k('KeyD')-k('KeyA'),v=k('KeyE')-k('KeyQ'),speed=dt*(walk?5:22)*(k('ShiftLeft')||k('ShiftRight')?3:1);
- if(!f&&!r&&!v&&(!walk||(!vy&&!k('Space')&&abs(Y-ground(X,Z,Y+.1)-1.72)<.001)))return;
+ if(walkingNow&&(!walk||!f&&!r)){walkingNow=false;dirty=true}
+ if(!f&&!r&&!v&&(!walk||(!vy&&!k('Space')&&abs(Y-ground(X,Z,Y-1.38,Y-.66)-1.72)<.001)))return;
  presetAltitude=null;
  let nx=X+speed*(f*sin(yaw)+r*cos(yaw)),nz=Z+speed*(-f*cos(yaw)+r*sin(yaw));
  if(walk){
  let blocked=sections(...addr(nx,nz)).some(([lo,hi,,t])=>(t<3||t===5)&&lo<Y+.08&&hi>Y-.66);
- if(!blocked){X=nx;Z=nz}
- let g=ground(X,Z,Y+.1)+1.72;if(k('Space')&&Y<=g+.01)vy=6;
- vy-=17*dt;Y=max(g,Y+vy*dt);if(Y===g)vy=0
+ if(!blocked){
+   const steps=max(1,ceil(Math.hypot(nx-X,nz-Z)/.11)),dx=(nx-X)/steps,dz=(nz-Z)/steps;
+   for(let i=0;i<steps;i++){
+     if(contact(X+dx,Z+dz,Y-1.38,Y+.04,.12))break;
+     X+=dx;Z+=dz;walkingNow=true;stridePhase+=Math.hypot(dx,dz)*2.8;
+     const foot=ground(X,Z,Y-1.38,Y-.66);
+     if(foot>Y-1.72)Y=foot+1.72
+   }
+ }
+ let g=ground(X,Z,Y-1.38,Y-.66)+1.72;if(k('Space')&&Y<=g+.01)vy=6;
+ vy-=17*dt;if(vy>0&&contact(X,Z,Y+.03,Y+.08+vy*dt))vy=0;Y=max(g,Y+vy*dt);if(Y===g)vy=0
  }else{X=nx;Z=nz;Y=clamp(Y+v*speed,datum-810,datum+3200)}
  dirty=true
 }
 function render(){
  followPosition(X,Z);
+ updateModels();const eye=viewpoint(),[ex,ey,ez]=eye;
  stream();let a=sin(yaw),b=cos(yaw),c=cos(tilt),d=sin(tilt),basis=[b,0,a,-a*d,c,b*d,a*c,d,-b*c];
  gl.viewport(0,0,screen.width,screen.height);gl.clear(gl.DEPTH_BUFFER_BIT);
  for(let p of [sky,land,landscape]){
  let u=name=>gl.getUniformLocation(p,name);gl.useProgram(p);gl.uniformMatrix3fv(u('basis'),false,basis);gl.uniform1f(u('aspect'),screen.width/screen.height);
  if(p===sky){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.drawArrays(gl.TRIANGLES,0,3);continue}
- gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),X,Y,Z);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
+ gl.enable(gl.DEPTH_TEST);gl.uniform3f(u('eye'),...eye);gl.uniform2f(u('center'),X,Z);gl.uniform1f(u('span'),halfSpan);gl.uniform1f(u('datum'),rimElevation);
  gl.uniform2f(u('canyonOrigin'),canyonX,canyonZ);gl.uniform2f(u('canyonScale'),canyonScaleX,canyonScaleZ);
  if(p===landscape){
    bindWater();gl.uniform2f(u('mapCenter'),area.x,area.z);
@@ -1673,15 +2153,16 @@ function render(){
  gl.uniform2f(u('gridOrigin'),area.x,round(area.z/row));
  drawBlocks(basis,screen.width/screen.height)
  }
+ drawArchitecture(eye,basis);
  drawAddresses($('roofs3'),(x,y,z)=>{
-   if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-X,y-Y,z-Z,innerWidth,innerHeight)
- },({x,z,f})=>roofVisible(X,Y,Z,x-X,f.floor+f.height+1-Y,z-Z));
+   if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-ex,y-ey,z-ez,innerWidth,innerHeight)
+ },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,f.floor+f.height+1-ey,z-ez));
  localImagery(X,Z);
  $('coords3').textContent=coordinates(X,Z)+'  /  '+round(Y)+' m';
  $('bearing').textContent=['N','NE','E','SE','S','SW','W','NW'][(round(yaw*4/Math.PI)%8+8)%8]+'  '+String((round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';
  dirty=false
 }
-function frame(t){let dtCar=(t-last)/1000,dt=min(.05,dtCar);last=t;if(active){if(journey)advanceCar(min(.25,dtCar));else move(dt);if(dirty)render()}requestAnimationFrame(frame)}
+function frame(t){let dtCar=(t-last)/1000,dt=min(.05,dtCar);last=t;if(active){advanceFailure(dt);if(journey)advanceCar(min(.25,dtCar));else move(dt);if(dirty)render()}requestAnimationFrame(frame)}
 function size(){let d=min(1.5,devicePixelRatio);screen.width=round(innerWidth*d);screen.height=round(innerHeight*d);dirty=true}
 window.addEventListener('resize',size);
 let pointer;
@@ -1720,7 +2201,7 @@ $('go').onchange=e=>{let n=+e.target.value;if(n===8||!atRim){
    place(spawnX,spawnZ,n===1?1.72:n===3?560:65,0,n===1?0:n===3?-1.55:-.54);
    e.target.blur();return
  }
- if(n===0)place(18,53,29,-.33,-.49);if(n===1)place(0,24,1.72,0,0);if(n===2){place(65,-275,datum-ground(65,-275)+110,0,-.15);presetAltitude=null}if(n===3)place(0,0,560,0,-1.55);
+ if(n===0)place(18,53,29,-.33,-.49);if(n===1)place(0,26,1.72,0,-.15);if(n===2){place(65,-275,datum-ground(65,-275)+110,0,-.15);presetAltitude=null}if(n===3)place(0,0,560,0,-1.55);
  if(n===4)place(-2452,316,22,-.32,-.48);
  if(n===5)place(-3289,302,9,2.60,-.53);
  if(n===6)place(-1049,1873,10,1.96,-.5);
@@ -1730,7 +2211,12 @@ $('go').onchange=e=>{let n=+e.target.value;if(n===8||!atRim){
  e.target.blur()};
 function mapToggle(){
  presetAltitude=null;active=!active;keys.clear();document.body.classList.toggle('flat',!active);
- if(!active){playCar(false);cx=X;cy=Z;z=1.4;resize();schedule()}else if(journey){positionCar()}else{X=cx;Z=cy;Y=ground(X,Z)+(walk?1.72:32);dirty=true}
+ if(!active){playCar(false);cx=X;cy=Z;z=1.4;resize();schedule()}else if(journey){positionCar()}else{
+   const stayed=walk&&X===cx&&Z===cy;
+   X=cx;Z=cy;updateModels();
+   if(!stayed)Y=ground(X,Z)+(walk?1.72:32);
+   dirty=true
+ }
 }
 $('flat3').onclick=$('return3').onclick=mapToggle;$('layers3').onclick=$('data').onclick;
 let lastWater=area.water;
@@ -1738,7 +2224,7 @@ let lastLayers=[dem,photo,osm,regional,lidar,area];
 window.layerChange=()=>{
  if(area.water!==lastWater){lastWater=area.water;clearRings();dirty=true}
  let layers=[dem,photo,osm,regional,lidar,area];if(layers.every((v,i)=>v===lastLayers[i]))return;
-const moved=area!==lastLayers[5];lastLayers=layers;refitStructures();let old=datum;refresh();
+const moved=area!==lastLayers[5];lastLayers=layers;refitStructures();updateModels();rebuildModels();let old=datum;refresh();
  if(journey)positionCar();else if(walk||presetAltitude!==null)Y=ground(X,Z)+(walk?1.72:presetAltitude);else if(!moved)Y+=datum-old};
 rebuildEdits();size();if(requested)place(spawnX,spawnZ,65,0,-.54);else place(18,53,29,-.33,-.49);
 // Runs inside start3D so the driver shares terrain, bridge and streaming state.

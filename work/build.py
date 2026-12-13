@@ -23,7 +23,7 @@ s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#r
 </div><div id="focus">+</div>
 <div class="ui" id="note3"></div><div class="ui" id="actions"><button id="fly3">Fly</button><button class="mode on">Explore</button><button class="mode">Dig</button><button class="mode">Build</button><select id="size3" aria-label="Brush radius"><option value="0">1 hex</option><option value="1">1 m radius</option><option value="3">3 m radius</option><option value="6">6 m radius</option></select><button id="back3">↶ Undo</button></div></div>
 <button id="return3">Enter 3D</button>''')
-s=s.replace("window.onresize=resize;resize();load()",Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
+s=s.replace("window.onresize=resize;resize();load()",Path('work/survey.js').read_text()+Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// BUILDINGS',Path('work/structures.js').read_text()+Path('work/architecture.js').read_text()).replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
 features();
 window.onresize=resize;resize();
 try{start3D()}catch(error){document.body.classList.add('flat');$('return3').textContent='3D error details';$('tip').textContent=error.message.slice(0,130);$('tip').style.cssText='white-space:normal;max-width:85vw';$('return3').onclick=()=>alert(error.message);console.error(error)}
@@ -59,7 +59,7 @@ view=view[:a1]+""" let code=mappedAt(x,y);
  let building=code?.height||0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
 """+view[b1:]
 view=view[:view.index('code===1?')]+"code?.bridge?'#c3ad8a':code?code.color:"+view[view.index("rgb?'rgb("):]
-view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
+view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);inspectMap(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
 view=view.replace('origin=wideHeight(0,0)','origin=rimElevation').replace('let cliff=h<origin-32','let canyon=canyonCell(x,y),cliff=canyon&&h<origin-32')
 view=view.replace(' if(cliff&&!rgb',""" if(!canyon&&!code&&!changed){
    green=canGrow(h)&&sin(x/78)+sin(y/71)+rand>-.2;
@@ -111,6 +111,17 @@ s=s.replace('<b>Map layers</b>', '''<b>Map layers</b><p><label><input type="chec
 s=s.replace('setupLocations();resize();', '''setupLocations();resize();
 $('addresses').onchange=()=>{schedule();window.redrawLabels?.()};''')
 s=s.replace('<footer>', '<footer><span id="credits" hidden><a href="https://openfreemap.org/" target="_blank">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank">© OpenMapTiles</a> · </span>')
+s=s.replace('</aside>', '''<button id="survey" title="Inspect building supports" aria-label="Inspect building supports">▥</button></aside>
+<section id="surveyPanel" hidden aria-label="Building inspection">
+<button id="surveyClose" aria-label="Close inspection">×</button><small>STRUCTURES · 3D EDITS</small>
+<h2 id="structureName"></h2><p id="structureInfo"></p><strong id="supportInfo"></strong>
+<p>Generated interiors and supports. Game simulation only. Rings every 200 m.</p></section>''')
+s=s.replace('</style>', '''body:not(.flat) #surveyPanel,.flat:has(#surveyPanel:not([hidden])) #pin{display:none}
+#surveyPanel{position:fixed;left:18px;top:145px;max-width:min(280px,54vw);background:#102221f5;border:1px solid #ffffff33;padding:16px;border-radius:14px;line-height:1.45;font-size:13px;max-height:48vh;overflow:auto}
+#surveyPanel h2{font-size:18px;line-height:1.15}#surveyPanel strong{color:#9ae4d1}
+#surveyClose{float:right;padding:3px 9px;font-size:19px}#surveyPanel p:last-child{color:#bdd0c9;margin-bottom:0}
+</style>''')
+s=s.replace('Show building addresses</label></p>', 'Show building addresses</label></p><p>Nearby floors, stairs, glass and supports are generated from footprints. Collapse uses simplified game physics. In Walk, drag to orbit the avatar. Dig removes material and Undo restores it.</p>')
 Path('rim/dist/index.html').write_text(s)
 Path('outputs/South-Rim-LOD-Fixed.html').write_text(s)
 Path('work/check3.js').write_text(s.split('<script>')[1].split('</script>')[0])

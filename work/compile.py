@@ -1,16 +1,17 @@
 from ctypes import *
 import re,sys
 root='/Applications/Visual Studio Code.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/'
-E=CDLL(root+'libEGL.dylib')
-G=CDLL(root+'libGLESv2.dylib')
+linux=sys.platform.startswith('linux')
+E=CDLL('libEGL.so.1' if linux else root+'libEGL.dylib')
+G=CDLL('libGLESv2.so.2' if linux else root+'libGLESv2.dylib')
 P=c_void_p;I=c_int
 def fn(lib,name,r,*args):
  f=getattr(lib,name); f.restype=r;f.argtypes=args;return f
 def arr(*a):return (I*len(a))(*a)
 dp=fn(E,'eglGetPlatformDisplay',P,I,P,P)
 init=fn(E,'eglInitialize',I,P,P,P)
-for mode in [0x3489,0x3450,0x33AE,0x320D]:
- d=dp(0x3202,None,(c_long*3)(0x3203,mode,0x3038))
+for mode in ([0x31DD] if linux else [0x3489,0x3450,0x33AE,0x320D]):
+ d=dp(mode,None,None) if linux else dp(0x3202,None,(c_long*3)(0x3203,mode,0x3038))
  print(hex(mode),d)
  if init(d,None,None):break
 else:raise RuntimeError(hex(E.eglGetError()))
@@ -31,7 +32,10 @@ for name,v,f in re.findall(r'const (\w+)=program\(`(.*?)`,`(.*?)`\);',text,re.S)
   buf=create_string_buffer(2048);G.glGetShaderInfoLog(sh,2048,None,buf);print(name,typ,buf.value)
   G.glAttachShader(p,sh)
  G.glLinkProgram(p);ok=I();G.glGetProgramiv(p,0x8b82,byref(ok));G.glGetProgramInfoLog(p,2048,None,buf);print('link',ok.value,buf.value);assert ok.value
-assert len(progs)==3
+assert len(progs)==4
+if '--shaders-only' in sys.argv: sys.exit(0)
+# The capture script records only the terrain passes.
+progs=progs[:3]
 import math,json
 cam=json.load(open('work/camera.json'))
 globals().update(cam)

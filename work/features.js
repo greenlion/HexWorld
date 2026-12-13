@@ -21,6 +21,12 @@ function dimensions(f){
    const levels=Number(t['building:levels']);
    const standard={roof:4,garage:4,storage_tank:6,hotel:9,apartments:9,train_station:8,toilets:4};
    f.height=round(Number(t.height)||levels*3.3||standard[t.building]||7);
+   f.levels=t.building==='roof'?1:clamp(round(levels||f.height/3.4),1,max(1,floor(f.height/2.6)));
+   const extent=f.extent={west:Infinity,east:-Infinity,north:Infinity,south:-Infinity};
+   for(const ring of f.rings)for(const [x,z] of ring){
+     extent.west=min(x,extent.west);extent.east=max(x,extent.east);
+     extent.north=min(z,extent.north);extent.south=max(z,extent.south)
+   }
    f.source=f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
  }else{
    const widths={motorway:12,trunk:10,secondary:8,minor:6,primary:8,tertiary:7,residential:6,unclassified:5,service:4,track:3,cycleway:3,steps:1.5};
@@ -174,7 +180,10 @@ function describe(f){
  if(f.bridge)parts.push('bridge · estimated clearance');
  if(f.numbers)parts.push('House '+[...f.numbers].join(', '));
  if(t['addr:street']||t['addr:housenumber'])parts.push([t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' '));
- if(f.height)parts.push(f.height+' m ('+f.source+')');
+ if(f.height){
+   parts.push(f.height+' m ('+f.source+')',f.levels+' floors · '+(t['building:levels']?'mapped count':'estimated count'));
+   if(f.damage)parts.push(round(100*f.damage)+'% of bays collapsed')
+ }
  else if(!f.area)parts.push(f.width+' m '+(Number(t.width)?'mapped':'estimated')+' width');
  if(t.surface)parts.push(t.surface);
  if(t.gauge)parts.push(t.gauge+' mm gauge');

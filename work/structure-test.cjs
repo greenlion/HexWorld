@@ -1,0 +1,40 @@
+const assert=require('assert'),fs=require('fs'),window={addEventListener(name,handler){this[name]=handler}},innerWidth=1280,innerHeight=720,devicePixelRatio=1,localStorage={},requestAnimationFrame=()=>{},nodes={},gl=new Proxy({createProgram:()=>({})},{get:(t,k)=>t[k]||(()=>true)}),document={body:{classList:{contains:()=>false,toggle(){}}},getElementById(id){return nodes[id]??={getContext:()=>gl,style:{},classList:{toggle(){}}}},querySelectorAll:()=>Array.from({length:3},()=>({classList:{toggle(){}}}))};
+let code=fs.readFileSync('work/check3.js','utf8').split('window.onresize=resize')[0];
+eval(code.replace("render();requestAnimationFrame(frame)",`
+const building={kind:'building',tags:{building:'yes','building:levels':'3',height:'10'},rings:[[[0,0],[24,0],[24,18],[0,18],[0,0]]]};
+features([building]);updateModels();
+const f=building,plan=f.plan,{stair,door,bays}=plan,H=f.height/f.levels;
+assert.equal(bays.size,12);assert.equal(f.levels,3);assert(stair&&door);
+const base=f.floor;
+assert(!contact(door.x,door.z,base+.2,base+1.9));
+assert(contact(3,0,base+.5,base+1.6));
+assert(models.get(f).parts.some(p=>p.color===pane));
+assert.equal(ground(9,9),base+10);
+const holed={...f,rings:[...f.rings,[[6,6],[12,6],[12,12],[6,12],[6,6]]]};
+assert.equal(floorPlan(holed).bays.size,11);
+X=stair.x;Z=stair.z+2.6;Y=base+1.72;yaw=0;tilt=0;walk=true;
+keys.add('KeyW');
+for(let i=0;i<50;i++)move(.02);
+keys.clear();
+assert(Math.abs(Y-1.72-base-H)<.01,'stair landing '+[X,Y-base,Z]);
+assert(avatar().length>12);
+const post=b=>[...addr(b.px,b.z),base-1,0,false];
+function cut(list){log=list.map(post);rebuildEdits();rebuildModels(true)}
+cut([bays.get(4097)]);
+assert(!bays.get(4097).posts[0]&&!f.damage,'single missing post bridged');
+cut([...bays.values()].filter(b=>b.i<2));
+assert(f.damage>0&&f.damage<1,'localized failure '+f.damage);
+assert(models.get(f).falling.length>0);
+for(let i=0;i<17;i++)advanceFailure(.04);
+assert(models.get(f).falling.some(d=>d.fragments.some(a=>a.y>a.p.y)));
+drawArchitecture(viewpoint(),[1,0,0,0,1,0,0,0,1]);
+for(let i=0;i<100;i++)advanceFailure(.04);
+assert.equal(models.get(f).falling.length,0);
+assert(models.get(f).parts.some(p=>p.y<=base&&p.h<1&&p.w>.3));
+cut([...bays.values()]);
+assert.equal(f.damage,1);
+for(let i=0;i<100;i++)advanceFailure(.04);
+assert(ground(9,9)<base+1);
+cut([]);assert.equal(f.damage,0);assert.equal(ground(9,9),base+10);
+console.log('Polygon courtyard, glazing, entrance, walking upstairs, load transfer, partial and total failure, rubble and restoration passed');
+`)+";start3D()")
