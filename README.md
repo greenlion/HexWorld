@@ -76,7 +76,33 @@ under the amber dot to see the floor count and last simulated support state.
 The map has distance rings every 200 m up to 1 km. The 2D editor still has
 its own edit history.
 
+## Supplemental buildings
+
+**Data → Use imagery-derived buildings** is on by default. Disable it to
+return to the original map. Select a building in Explore to see its source
+and any roof estimate. The Data panel reports how many footprints were added
+and how many ridge estimates use imagery.
+
+The browser requests nearby [Overture building tiles](https://docs.overturemaps.org/examples/overture-tiles/)
+including footprints extracted from imagery by Microsoft. It rejects candidates
+that overlap existing features at hex centres. Coverage and accuracy vary.
+The viewer does not run a satellite segmentation model in the browser.
+
+In the contiguous US the viewer also requests [NAIP aerial imagery](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer)
+near the loaded centre. If that export fails, it tries cached
+[USGS orthoimagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer).
+For suitable buildings it compares brightness on either side of possible
+ridges. Shadows, tree cover, roof material and imagery dates can all affect
+the estimate. Without a mapped shape or convincing contrast, some elongated
+supplemental footprints receive generated gables. Roof pitch is approximate.
+Imagery and tile requests reveal the requested map area to their providers.
+
 ## Data and resolution
+
+**Ground** is the sampled terrain elevation before edits or structures.
+**Camera** is the viewing elevation. Both are shown in metres. While global
+elevation tiles load, a simplified preview can appear briefly. Check the
+footer for the actual elevation sources and any simulated fallback.
 
 The one-metre hex size is independent of the elevation source. The standalone viewer uses interpolated online elevations and labeled fallback terrain. The optional [PostGIS Raster backend](backend/README.md) adds ASTER elevation and USGS 3DEP one-metre lidar at the South Rim. Large raster files and local database snapshots are excluded from Git.
 
@@ -96,6 +122,7 @@ node work/travel-test.cjs
 node work/driving-test.cjs
 node work/canyon-test.cjs
 node work/structure-test.cjs
+node work/imagery-test.cjs
 ```
 
 Edit the source template in `outputs/South-Rim.html` and the modules in `work/`. The build regenerates `rim/dist/index.html`, `outputs/South-Rim-LOD-Fixed.html` and `work/check3.js`. The Node tests mock WebGL. Check graphics changes in a browser as well.

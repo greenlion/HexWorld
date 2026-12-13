@@ -51,6 +51,7 @@ eval(code.split('function schedule(')[0]+code.slice(code.indexOf('const hexRow='
  console.log('Sea level, islands, river under bridge, dry washes, tunnels and horizon water passed');
  assert.equal(osm.labels.length,1);
  assert.equal(osm.labels[0].text,'24B');
+ assert.deepEqual(addressLabels(records,points,osm.at),osm.labels,'Repeat rasterization lost an address');
  assert.equal(osm.labels[0].f,mappedAt(18,18));
  const basis=[1,0,0,0,1,0,0,0,-1];
  assert.deepEqual(projectRoof(basis,0,0,-40,800,600),[400,300,40]);

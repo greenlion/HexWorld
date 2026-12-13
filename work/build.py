@@ -43,7 +43,7 @@ s=s.replace('Canyon overlook','Canyon panorama')
 items=json.loads(Path('data/south-rim-osm.json').read_text())
 extract=json.dumps(items, separators=(',', ':')).replace('<',r'\u003c')
 features=Path('work/features.js').read_text().replace('OSM_EXTRACT',extract)
-s=s[:s.index('async function features()')]+features+'\n'+Path('work/water.js').read_text()+'\n'+Path('work/addresses.js').read_text()+'\n'+Path('work/vector.js').read_text()+'\n'+Path('work/travel.js').read_text()+'\n'+s[s.index('function load()'):]
+s=s[:s.index('async function features()')]+features+'\n'+Path('work/water.js').read_text()+'\n'+Path('work/addresses.js').read_text()+'\n'+Path('work/vector.js').read_text()+'\n'+Path('work/roof-tiles.js').read_text()+'\n'+Path('work/imagery-buildings.js').read_text()+'\n'+Path('work/travel.js').read_text()+'\n'+s[s.index('function load()'):]
 s=s.replace(',!osm&&features',',!atRim&&!mapComplete&&globalFeatures,!area.waterReady&&loadWater').replace("osm?'OSM'", "osm?'OpenStreetMap · South Rim'")
 s=s.replace(" Trees are estimated.", " OpenStreetMap provides footprints and routes. Heights without tags, widths without tags, foundations, windows, roofs and bridge clearances are estimated. Intermittent streams appear as dry washes. Tunnels are omitted. Click in Explore to inspect the crosshair or tap a map hex. Trees are estimated.")
 s=s.replace('<b>Map layers</b>', '<b>Map layers</b><p>South Rim · OpenStreetMap extract · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">ODbL 1.0</a></p>')
@@ -57,7 +57,7 @@ a1,b1=view.index(' let code=osm?'),view.index(' if(Y>H')
 view=view[:a1]+""" let code=mappedAt(x,y);
  if(code?.height)h=code.floor;
  if(code?.wet)h=waterLevel(code,x,y);
- let building=code?.height||0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
+ let building=code?.height?mappedRoofTop(code,x,y)-h:0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
 """+view[b1:]
 view=view[:view.index('code===1?')]+"code?.bridge?'#c3ad8a':code?code.color:"+view[view.index("rgb?'rgb("):]
 view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);inspectMap(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
@@ -95,7 +95,7 @@ s=s.replace(" $('undo').disabled", """ if(!area.rim){
    const source=dem?'AWS terrain · ~'+spacing(13)+' m grid':regional?'AWS regional · ~'+farSpacing+' m grid':'Simulated elevation';
    $('source').textContent=(loading?'Loading · ':'')+source+' · Synthetic colors · '+(regional?'AWS horizon ~'+farSpacing+' m':dem?'Extended edge heights':'Simulated horizon')+' · '+mapStatus;
    $('layers').textContent=source+'. '+(regional||dem?'Elevations are interpolated to one-metre hexes. ':'Terrain is generated. ')+
-     'Ground shows the sampled terrain elevation before building and editing. Camera shows the viewing height above sea level. The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial imagery are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
+     'Ground shows the sampled terrain elevation before building and editing. Camera shows the viewing height above sea level. The 2 km block square follows the camera. Colors and trees are generated. '+mapStatus+'. OpenFreeMap supplies building footprints, roads, paths, railways and bridges where mapped. Tile heights may be estimated. Widths and bridge clearances are approximate. Tunnels are omitted. Lidar and aerial terrain colors are local to South Rim. Use F to fly or walk and M to switch views. Map edits and 3D edits save separately at this location.'
  }
  if(!area.rim&&lidar)$('layers').textContent+=' Within South Rim lidar coverage, USGS 3DEP one-metre elevations take precedence and blend into the surrounding terrain at the edge.';
  if(canyonCover(area.x,area.z)>0)$('layers').textContent+=' Canyon rock bands and vegetation are generated from elevation and location.';
@@ -104,14 +104,19 @@ s=s.replace(" $('undo').disabled", """ if(!area.rim){
  if(destination)$('source').textContent='Loading next area · '+$('source').textContent;
  $('credits').hidden=area.rim&&!area.water;
  if(atRim&&$('file').parentElement)$('file').parentElement.hidden=!area.rim;
+ requestImageryBuildings();
+ $('layers').textContent+=imageryBuildingStatus();
  $('undo').disabled""")
 s=s[:s.index("for(let job of jobs)",s.index("function load(){"))]+"beginLoads(jobs)}"+s[s.index("\n",s.index("function load(){")):]
 s=s.replace("get(url){let res=await fetch(url,{signal:AbortSignal.timeout(18000)", "get(url,timeout=18000){let res=await fetch(url,{signal:AbortSignal.timeout(timeout)")
-s=s.replace("await (await get(url)).blob()", "await (await get(url,w===256?45000:18000)).blob()")
+s=s.replace("async function pixels(url,w){","async function pixels(url,w,timeout=w===256?45000:18000){")
+s=s.replace("await (await get(url)).blob()", "await (await get(url,timeout)).blob()")
 s=s.replace("g=c.getContext('2d');g.drawImage(img", "g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img")
 s=s.replace("$('retry').onclick=load", "$('retry').onclick=()=>area.rim?load():followPosition(focusX,focusZ,true)")
 s=s.replace('<canvas id="map"></canvas>', '<canvas id="map"></canvas><div class="roofLabels" id="roofs2"></div>')
 s=s.replace('<b>Map layers</b>', '''<b>Map layers</b><p><label><input type="checkbox" id="addresses" checked> Show building addresses</label></p>
+<p><label><input type="checkbox" id="imageryBuildings" checked> Use imagery-derived buildings</label></p>
+<p>Supplemental footprints from <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps and contributors</a>. Aerial imagery from USDA and <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener">USGS The National Map</a>. Imagery-based outlines and roof forms are estimates.</p>
 <p>Labels use mapped addresses. Global tiles supply house numbers only. Unmatched buildings stay unlabeled. Move closer to see overlapping labels.</p>''')
 s=s.replace('setupLocations();resize();', '''setupLocations();resize();
 $('addresses').onchange=()=>{schedule();window.redrawLabels?.()};''')

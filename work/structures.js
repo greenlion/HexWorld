@@ -195,7 +195,13 @@ function construct(f,animate){
      }
      for(const p of faces)if(p.length>=3){
        const x=p.reduce((a,v)=>a+v[0],0)/p.length,z=p.reduce((a,v)=>a+v[1],0)/p.length;
-       if(!hasCut(x,z,y+H-.18,y+H))out.push({p,x,z,pick:[x,z],y:y+H-.18,h:.18,color:roof?[.29,.405,.411]:stone})
+       const gable=roof&&f.gable;
+       if(hasCut(x,z,y+H-.18,y+H+(gable?.rise||0)))continue;
+       // A ridge crossing a panel produces two convex slopes. Keep a flat
+       // underside for the occupied floor and an enclosed triangular end.
+       for(const path of gable?splitRoof(p,gable):[p]){
+         out.push({p:path,x,z,pick:[x,z],gable,y:y+H-.18,h:.18,color:roof?[.29,.405,.411]:stone})
+       }
      }
    }
  }
@@ -262,7 +268,7 @@ function updateModels(){
 }
 function contact(x,z,lo,hi,pad=0){
  for(const [f,m] of models)if(closeTo(f,x,z,1))
-   for(const p of m.parts)if(p.y<hi&&p.y+p.h>lo&&containsPart(p,x,z,p.h<.3?0:pad))return p
+   for(const p of m.parts)if(p.y<hi&&partTop(p,x,z)>lo&&containsPart(p,x,z,p.h<.3?0:pad))return p
 }
 function advanceFailure(dt){
  for(const m of models.values())if(m.falling.length){
@@ -284,4 +290,21 @@ function advanceFailure(dt){
    }
    m.falling=m.falling.filter(d=>!d.done)
  }
+}
+function partTop(p,x,z){
+ return p.y+p.h+(p.gable?roofRise(p.gable,x,z):0)
+}
+function splitRoof(path,g){
+ const a=[],b=[];
+ for(let i=0;i<path.length;i++){
+   const p=path[i],q=path[(i+1)%path.length];
+   const u=roofOffset(g,...p),v=roofOffset(g,...q);
+   if(u<=0)a.push(p);
+   if(u>=0)b.push(p);
+   if(u*v<0){
+     const t=u/(u-v),cut=[mix(p[0],q[0],t),mix(p[1],q[1],t)];
+     a.push(cut);b.push(cut)
+   }
+ }
+ return [a,b].filter(p=>p.length>=3)
 }

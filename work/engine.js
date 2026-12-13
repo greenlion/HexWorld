@@ -442,7 +442,10 @@ function ground(x,z,limit=Infinity,terrainLimit=limit){
  const paved=pavement(x,z,i,j);
  if(paved!==undefined&&paved<=terrainLimit)return paved;
  for(const [f,m] of models)if(closeTo(f,x,z,1))
-   for(const p of m.parts)if(p.y+p.h<=limit&&p.y+p.h>h&&containsPart(p,x,z))h=p.y+p.h;
+   for(const p of m.parts)if(p.y<=limit&&containsPart(p,x,z)){
+     const top=partTop(p,x,z);
+     if(top<=limit)h=max(h,top)
+   }
  for(let [l,u,c,t] of sections(i,j))if((t<3||t===5)&&u<=terrainLimit)h=max(h,u);return h
 }
 function hit(range=74){
@@ -452,7 +455,7 @@ function hit(range=74){
  let x=ex+t*sin(yaw)*cos(tilt),y=ey+t*sin(tilt),z=ez-t*cos(yaw)*cos(tilt),[i,j]=addr(x,z);
  let target=[i,j,floor(y)];const part=contact(x,z,y,y+.001);
  if(part){
-   if(tool===1&&part.pick)target=[...addr(...part.pick),floor(y)];
+   if(tool===1&&part.pick)target=[...addr(...part.pick),floor(part.gable?part.y:y)];
    return [target,prev]
  }
  if(sections(i,j).some(([l,u])=>y>=l&&y<u))return [target,prev];prev=target
@@ -522,7 +525,7 @@ function render(){
  if(!previewTerrain)drawArchitecture(eye,basis);
  drawAddresses($('roofs3'),(x,y,z)=>{
    if(max(abs(x-X),abs(z-Z))<=halfSpan)return projectRoof(basis,x-ex,y-ey,z-ez,innerWidth,innerHeight)
- },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,f.floor+f.height+1-ey,z-ez));
+ },({x,z,f})=>!f.damage&&roofVisible(ex,ey,ez,x-ex,mappedRoofTop(f,x,z)+1-ey,z-ez));
  localImagery(X,Z);
  $('coords3').textContent=coordinates(X,Z)+'\nGround '+round(wideHeight(X,Z))+' m · Camera '+round(ey)+' m';
  $('bearing').textContent=['N','NE','E','SE','S','SW','W','NW'][(round(yaw*4/Math.PI)%8+8)%8]+'  '+String((round(yaw*180/Math.PI)%360+360)%360).padStart(3,'0')+'°';

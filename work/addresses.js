@@ -9,6 +9,9 @@ function addressLabels(items,points,at){
    labels.push({f,x,z,text})
  }
  for(const f of items){
+   // Features may be reused when an extra footprint layer arrives. Rebuild
+   // house numbers for this pass so old deduplication never hides labels.
+   if(f.numbers)delete f.numbers;
    const t=f.tags;
    if(!f.height||!t['addr:housenumber'])continue;
    const text=[t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' ');
@@ -32,13 +35,16 @@ function projectRoof(basis,x,y,z,w,h){
  return [w/2+factor*(x*basis[0]+y*basis[1]+z*basis[2]),
          h/2-factor*(x*basis[3]+y*basis[4]+z*basis[5]),depth]
 }
+function mappedRoofTop(f,x,z){
+ return f.floor+f.height+(f.gable?roofRise(f.gable,x,z):0)
+}
 function roofVisible(x,y,z,dx,dy,dz){
  // Test the line to the roof against intervening terrain and buildings.
  const steps=ceil(Math.hypot(dx,dz)/2);
  for(let i=1;i<steps;i++){
    const t=i/steps,u=x+dx*t,v=z+dz*t,h=y+dy*t;
    const j=round(v/hexRow),f=osm.at(round(u-(j&1)*.5),j);
-   if((f?.height?f.floor+f.height:wideHeight(u,v))>h+.5)return false
+   if((f?.height?mappedRoofTop(f,u,v):wideHeight(u,v))>h+.5)return false
  }
  return true
 }
@@ -53,7 +59,7 @@ function drawAddresses(layer,project,visible){
      if(rect.width)blocked.push(rect)
    }
    for(const label of osm?.labels||[]){
-     const {x,z,f}=label,p=project(x,f.floor+f.height,z);
+     const {x,z,f}=label,p=project(x,mappedRoofTop(f,x,z),z);
      if(!p||p[0]<12||p[0]>w-12||p[1]<47||p[1]>h-30)continue;
      candidates.push({label,p})
    }

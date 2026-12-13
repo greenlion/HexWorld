@@ -38,16 +38,19 @@ function mesh(parts){
      vertex(a,y,1);vertex(a,y+h,1);vertex(b,y+h,1);
      continue
    }
+   const g=p.gable;
+   const side=g?Math.sign(path.reduce((d,v)=>d+roofOffset(g,...v),0)):0;
+   const roofLight=g ? .91+side*(g.s*.19-g.c*.14):1;
    for(let i=1;i+1<path.length;i++)for(const v of [path[0],path[i],path[i+1]]){
-     vertex(v,y+h,1)
+     vertex(v,partTop(p,...v),roofLight)
    }
 
    for(let i=1;i+1<path.length;i++)for(const v of [path[0],path[i],path[i+1]])vertex(v,y,.53);
    for(let i=0;i<path.length;i++){
      const a=path[i],b=path[(i+1)%path.length];
      const light=.76+.19*cos(Math.atan2(b[1]-a[1],b[0]-a[0])+1.1+(group?yaw:0));
-     vertex(a,y,light);vertex(b,y,light);vertex(b,y+h,light);
-     vertex(a,y,light);vertex(a,y+h,light);vertex(b,y+h,light)
+     vertex(a,y,light);vertex(b,y,light);vertex(b,partTop(p,...b),light);
+     vertex(a,y,light);vertex(a,partTop(p,...a),light);vertex(b,partTop(p,...b),light)
    }
  }
  return [solid,glass]

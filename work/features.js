@@ -27,7 +27,7 @@ function dimensions(f){
      extent.west=min(x,extent.west);extent.east=max(x,extent.east);
      extent.north=min(z,extent.north);extent.south=max(z,extent.south)
    }
-   f.source=f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
+   f.source=f.origin?'estimated height via Overture':f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
  }else{
    const widths={motorway:12,trunk:10,secondary:8,minor:6,primary:8,tertiary:7,residential:6,unclassified:5,service:4,track:3,cycleway:3,steps:1.5};
    f.width=f.wet?({river:12,canal:6,stream:3}[t.waterway]||3):Number(t.width)||Number(t.lanes)*3.4||widths[t.highway]||
@@ -117,7 +117,7 @@ function features(items,points=[]){
  for(let f of items)dimensions(f);
  items.sort((a,b)=>Number(a.bridge)-Number(b.bridge)||priority[a.kind]-priority[b.kind]||(a.bounds&&a.height? a.height-b.height:0));
  for(let f of items)f.area?polygon(f):line(f);
- osm={items,at,tracks,decks,labels:addressLabels(items,points,at)};
+ osm={items,points,at,tracks,decks,labels:addressLabels(items,points,at)};
  refitStructures()
 }
 function refitStructures(){
@@ -182,6 +182,8 @@ function describe(f){
  if(t['addr:street']||t['addr:housenumber'])parts.push([t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' '));
  if(f.height){
    parts.push(f.height+' m ('+f.source+')',f.levels+' floors · '+(t['building:levels']?'mapped count':'estimated count'));
+   if(f.origin)parts.push('Overture Maps · '+f.origin+' footprint');
+   if(f.gable)parts.push('Gable · '+f.gable.source+' · estimated rise '+f.gable.rise.toFixed(1)+' m');
    if(f.damage)parts.push(round(100*f.damage)+'% of bays collapsed')
  }
  else if(!f.area)parts.push(f.width+' m '+(Number(t.width)?'mapped':'estimated')+' width');
@@ -220,7 +222,7 @@ function drawNetwork(sx,sy){
 
 function showFeature(element,f){
  element.textContent=describe(f);
- if(!f?.id)return;
+ if(!f?.id||f.origin)return;
  const link=document.createElement('a');
  link.href='https://www.openstreetmap.org/'+f.id;
  link.textContent='OpenStreetMap ↗';
