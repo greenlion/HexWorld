@@ -30,16 +30,20 @@ function followPosition(x,z,force=false){
  return loadArea(next)
 }
 async function loadArea(next){
+ prepareOutlines(next);
  const [near,far,roads]=await Promise.allSettled([
    elevationTiles(13,2110,next),horizonTerrain(next),fetchFeatures(next),horizonWater(next)
  ]);
  if(destination!==next)return;
  destination=null;
  if(area.rim)rimLayers={area,dem,regional,osm};
+ const previous=osm;
  area=next;
  dem=near.value;
  regional=far.value;
  osm=null;
  applyMap(roads.value||{items:[],failures:1});
+ // Stage the overlap before update() exposes the new map to either renderer.
+ requestImageryBuildings(previous);
  update()
 }

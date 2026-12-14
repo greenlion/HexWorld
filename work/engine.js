@@ -236,7 +236,7 @@ function sections(i,j,h=soil(i,j)){
    forest=canGrow(h)&&sin(x/78)+sin(z/71)+a>-.2;
    base=canGrow(h)?(forest?[.34,.46,.26]:[.55,.56,.35]):[.49,.48,.46]
  }else if(cliff)base=[[.69,.32,.22],[.84,.48,.31],[.93,.68,.47],[.71,.38,.26]][floor(abs(h-rimElevation)/29)%4];
- if(f)base=f.rgb;
+ if(f)base=f.kind==='stadium'?stadiumSurface(f,x,z):f.rgb;
  let list=[[-16000,h,base.map(c=>c*(.91+a*.15)),f?.wet?5:f?2:0]];
  if(deck){
    const top=deckTop(deck);
@@ -475,6 +475,7 @@ function edit(){
 // Keep a selected viewpoint at its intended height above the local surface
 // while terrain loads. Once the user moves, preserve free flight.
 let presetAltitude=null;
+const stadiumView=placeName==='Point Stadium';
 function place(x,z,alt,angle,pitch){
  presetAltitude=alt;
  X=x;Z=z;updateModels();Y=ground(X,Z)+alt;yaw=angle;tilt=pitch;vy=0;walk=alt<2;dirty=true;sync()
@@ -567,7 +568,7 @@ tools.forEach((b,n)=>b.onclick=()=>choose(n));
 $('back3').onclick=()=>{persist(log.pop());sync()};
 $('fly3').onclick=toggle;
 $('go').onchange=e=>{let n=+e.target.value;if(n===8||!atRim){
-   place(spawnX,spawnZ,n===1?1.72:n===3?560:65,0,n===1?0:n===3?-1.55:-.54);
+   place(spawnX,spawnZ,n===1?1.72:n===3?560:stadiumView?97:65,0,n===1?0:n===3?-1.55:stadiumView?-.69:-.54);
    e.target.blur();return
  }
  if(n===0)place(18,53,29,-.33,-.49);if(n===1)place(0,26,1.72,0,-.15);if(n===2){place(65,-275,datum-ground(65,-275)+110,0,-.15);presetAltitude=null}if(n===3)place(0,0,560,0,-1.55);
@@ -595,7 +596,7 @@ window.layerChange=()=>{
  let layers=[dem,photo,osm,regional,lidar,area];if(layers.every((v,i)=>v===lastLayers[i]))return;
 const moved=area!==lastLayers[5];lastLayers=layers;refitStructures();updateModels();rebuildModels();let old=datum;refresh();
  if(journey)positionCar();else if(walk||presetAltitude!==null)Y=ground(X,Z)+(walk?1.72:presetAltitude);else if(!moved)Y+=datum-old};
-rebuildEdits();size();if(requested)place(spawnX,spawnZ,65,0,-.54);else place(18,53,29,-.33,-.49);
+rebuildEdits();size();if(requested)place(spawnX,spawnZ,stadiumView?97:65,0,stadiumView?-.69:-.54);else place(18,53,29,-.33,-.49);
 // CAR CONTROLS
 render();requestAnimationFrame(frame)
 }

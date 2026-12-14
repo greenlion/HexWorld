@@ -2,6 +2,7 @@
 // so an edge pixel can never turn a road into a building or blend two IDs.
 const hexRow=Math.sqrt(.75);
 const material={
+ stadium:[.21,.48,.29],
  road:[.31,.32,.33],path:[.74,.66,.51],parking:[.43,.43,.42],
  platform:[.69,.66,.59],rail:[.34,.29,.25],building:[.64,.58,.49],
  water:[.09,.46,.59],ocean:[.055,.34,.51],stream:[.09,.46,.59],wash:[.67,.52,.36],gravel:[.55,.48,.38]
@@ -27,7 +28,7 @@ function dimensions(f){
      extent.west=min(x,extent.west);extent.east=max(x,extent.east);
      extent.north=min(z,extent.north);extent.south=max(z,extent.south)
    }
-   f.source=f.origin?'estimated height via Overture':f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
+   f.source=f.origin==='USA Structures'?'generated height':f.origin?'estimated height via Overture':f.bounds?'tile height, may be estimated':t.height?'mapped height':levels?'estimated from '+levels+' mapped storey'+(levels===1?'':'s'):'estimated height';
  }else{
    const widths={motorway:12,trunk:10,secondary:8,minor:6,primary:8,tertiary:7,residential:6,unclassified:5,service:4,track:3,cycleway:3,steps:1.5};
    f.width=f.wet?({river:12,canal:6,stream:3}[t.waterway]||3):Number(t.width)||Number(t.lanes)*3.4||widths[t.highway]||
@@ -37,11 +38,20 @@ function dimensions(f){
 // Rasterize at actual hex centres. Only tiles containing features allocate
 // storage. A second layer preserves the mapped wash under a bridge.
 function features(items,points=[]){
+ const venue=pointStadium(area);
  if(!items){
-   if(!atRim)return;
-   items=OSM_EXTRACT
+   if(!atRim&&!venue)return;
+   items=atRim?OSM_EXTRACT:[]
  }
- const priority={water:-1,stream:0,parking:1,path:2,road:3,platform:4,rail:5,building:6};
+ if(venue&&!items.some(f=>f.kind==='stadium')){
+   items=items.filter(f=>{
+     if(f.kind!=='building')return true;
+     const p=f.rings[0],x=p.reduce((s,v)=>s+v[0],0)/p.length,z=p.reduce((s,v)=>s+v[1],0)/p.length;
+     return !inBoundary(venue.rings[0],x,z)
+   });
+   items.push(venue)
+ }
+ const priority={stadium:7,water:-1,stream:0,parking:1,path:2,road:3,platform:4,rail:5,building:6};
  const tiles=new Map(),tracks=new Map(),decks=new Map();
  function tileKey(i,j){return (j>>6)*256+(i>>6)}
  // Store whole ocean scanlines as spans rather than millions of references.
@@ -79,7 +89,7 @@ function features(items,points=[]){
          spans.get(j).push(start,end,f);
          continue
        }
-       for(let i=start;i<end;i++)put(i,j,f);
+       for(let i=start;i<end;i++)if(!f.origin||!at(i,j))put(i,j,f);
        // Pick an interior scanline, including for concave roofs and courtyards.
        if(f.tags['addr:housenumber']&&end>start){
          const score=end-start-abs(y-(north+south)/2);
@@ -128,6 +138,10 @@ function refitStructures(){
  for(let track of osm.tracks.values())track.grade=wideHeight(track.x,track.z);
  for(let f of osm.items){
    const pts=f.rings[0];
+   if(f.kind==='stadium'){
+     const levels=f.field.map(([x,z])=>wideHeight((x+f.x+43)/2,(z+f.z)/2)).sort((a,b)=>a-b);
+     f.floor=round(levels[floor(levels.length/2)])
+   }
    if(f.height){
      // One level foundation per footprint, even on a noisy DEM.
      const samples=pts.slice(1).map(([x,y])=>wideHeight(x,y)).sort((a,b)=>a-b);
@@ -155,7 +169,7 @@ function deckTop(d){
 }
 function soil(i,j){
  const f=osm?.at(i,j);
- if(f?.height)return f.floor;
+ if(f?.height||f?.kind==='stadium')return f.floor;
  const key=j*16384+i,deck=osm?.decks.get(key);
  if(f?.wet){
    const level=waterLevel(f,i+.5*(j&1),j*hexRow);
@@ -173,6 +187,7 @@ function mappedAt(x,y){
 }
 function describe(f){
  if(!f)return 'No mapped structure here';
+ if(f.kind==='stadium')return 'Point Stadium · Johnstown, PA · Mapped venue and pitch · Modeled stands and field markings';
  if(f.wet)return [f.tags.name,f.tags.waterway||'Water',f.ocean?'Sea level':'Estimated surface level'].filter(Boolean).join(' · ');
  const t=f.tags,parts=[t.name||t.ref||t.amenity||f.kind];
  const type=t.building==='yes'?'building':t.building||t.highway||t.railway||t.waterway||f.kind;
@@ -182,7 +197,7 @@ function describe(f){
  if(t['addr:street']||t['addr:housenumber'])parts.push([t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' '));
  if(f.height){
    parts.push(f.height+' m ('+f.source+')',f.levels+' floors · '+(t['building:levels']?'mapped count':'estimated count'));
-   if(f.origin)parts.push('Overture Maps · '+f.origin+' footprint');
+   if(f.origin)parts.push((f.origin==='USA Structures'?'FEMA/ORNL':'Overture Maps')+' · '+f.origin+' footprint');
    if(f.gable)parts.push('Gable · '+f.gable.source+' · estimated rise '+f.gable.rise.toFixed(1)+' m');
    if(f.damage)parts.push(round(100*f.damage)+'% of bays collapsed')
  }

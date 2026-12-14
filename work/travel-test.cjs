@@ -61,6 +61,42 @@ return (async()=>{
  await followPosition(cx,cy);mapToggle();
  assert.equal(X,cx);assert.equal(Z,cy);
  assert.equal(Y,351.72);
+ // The next base map can arrive well before the supplemental outlines.
+ const homeX=area.x,homeZ=area.z;
+ const house=x=>({kind:'building',tags:{building:'yes'},origin:'USA Structures',
+   rings:[[[x,homeZ],[x+12,homeZ],[x+12,homeZ+10],[x,homeZ+10],[x,homeZ]]]});
+ const atHouse=x=>mappedAt(x+5,homeZ+4)?.origin;
+ const control=$('imageryBuildings');
+ control.checked=true;
+ const x=homeX+900;
+ features([house(x),house(homeX-1500)]);
+ roofImagery=async()=>null;
+ const replies=[];
+ supplementalFootprints=()=>new Promise(resolve=>replies.push(resolve));
+ const changes=[],changed=window.layerChange;
+ window.layerChange=()=>{changes.push(atHouse(x));changed()};
+ await followPosition(x,homeZ);
+ assert.equal(atHouse(homeX-1500),undefined);
+ assert.equal(atHouse(x),'USA Structures');
+ await followPosition(x+850,homeZ);
+ replies[0]({items:[house(x+50)],missing:0});
+ await new Promise(r=>setImmediate(r));
+ assert.equal(atHouse(x+50),undefined);
+ replies[1]({items:[house(x+850)],missing:1});
+ await new Promise(r=>setImmediate(r));
+ assert.equal(atHouse(x+850),'USA Structures');
+ assert(changes.length&&changes.every(origin=>origin==='USA Structures'));
+ window.layerChange=changed;
+ // Prefetched results must already be visible on the first layer change.
+ supplementalFootprints=async()=>({items:[house(x+1700)],missing:0});
+ let firstView;
+ window.layerChange=()=>{if(area.x===x+1700)firstView??=[atHouse(x+1700)]};
+ await followPosition(x+1700,homeZ);
+ assert.deepEqual(firstView,['USA Structures']);
+ assert.equal(atHouse(x),undefined);
+ control.checked=false;control.onchange();
+ assert.equal(atHouse(x+1700),undefined);
+ console.log('Building overlap, late and partial downloads, prefetched maps and layer toggle passed');
  console.log('Johnstown north crossing, successive tile windows, stale loads, altitude, edits, walking and map travel passed')
 })()
 `)+ ';start3D()').catch(e=>{console.error(e);process.exitCode=1})

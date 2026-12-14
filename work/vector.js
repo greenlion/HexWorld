@@ -171,7 +171,7 @@ async function fetchFeatures(center,horizon=false){
 }
 function applyMap({items,points,failures,outside}){
  if(outside){mapStatus='Outside map coverage';mapComplete=true;return}
- if(items.length){
+ if(items.length||pointStadium(area)){
    features(items,points);
    mapStatus=failures?'OpenStreetMap · partial coverage':'OpenStreetMap'
  }else mapStatus=failures?(osm?'OpenStreetMap · partial coverage':'Map features unavailable'):'No mapped features nearby';

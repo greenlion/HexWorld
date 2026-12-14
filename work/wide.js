@@ -165,7 +165,7 @@ function beginLoads(jobs){
  }));
  if(previewTerrain){
    const timeout=setTimeout(finishPreview,6000);
-   Promise.allSettled(tasks.filter((_,i)=>jobs[i]===terrain||jobs[i]===region)).then(()=>{
+   Promise.allSettled([...tasks.filter((_,i)=>jobs[i]===terrain||jobs[i]===region),pendingOutlines.get(area)]).then(()=>{
      clearTimeout(timeout);finishPreview()
    })
  }

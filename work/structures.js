@@ -126,6 +126,7 @@ function hasCut(x,z,lo,hi){
 }
 const masonry=[.78,.61,.43],trim=[.24,.29,.3],pane=[.23,.68,.81,.38],stone=[.66,.64,.59];
 function construct(f,animate){
+ if(f.kind==='stadium')return ballpark(f);
  const plan=f.plan,H=f.height/f.levels,{stair,dz,bays}=plan;
  const prior=new Set();
  for(const b of bays.values())if(b.lost)prior.add(b.id+':'+b.lost.indexOf(true));
@@ -244,6 +245,10 @@ function updateModels(){
  modelX=X;modelZ=Z;modelMap=osm;
  const keep=new Set();
  const distance=f=>max(0,f.extent.west-X,X-f.extent.east,f.extent.north-Z,Z-f.extent.south);
+ for(const f of osm?.items||[])if(f.kind==='stadium'&&closeTo(f,X,Z,950)){
+   if(!models.has(f))models.set(f,ballpark(f));
+   keep.add(f)
+ }
  const near=(osm?.items||[]).filter(f=>f.height&&closeTo(f,X,Z,160));
  near.sort((a,b)=>distance(a)-distance(b));
  let budget=3500;

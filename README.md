@@ -84,8 +84,16 @@ and any roof estimate. The Data panel reports how many footprints were added
 and how many ridge estimates use imagery.
 
 The browser requests nearby [Overture building tiles](https://docs.overturemaps.org/examples/overture-tiles/)
-including footprints extracted from imagery by Microsoft. It rejects candidates
-that overlap existing features at hex centres. Coverage and accuracy vary.
+including footprints extracted from imagery by Microsoft. It fills additional
+gaps in the contiguous US with [FEMA/ORNL USA Structures](https://gis-fema.hub.arcgis.com/pages/usa-structures).
+Small overlaps with paths, parking and service roads are allowed while preserving
+the mapped cells. Coverage, imagery dates and accuracy vary. Partial downloads
+are flagged in Data. The unedited overhead map draws individual outlines at
+coarse zoom levels.
+
+Select **Point Stadium** for a view of the Johnstown ballpark. The venue and
+field boundaries come from OpenStreetMap. The stands, lighting, walls and
+field markings are approximations.
 The viewer does not run a satellite segmentation model in the browser.
 
 In the contiguous US the viewer also requests [NAIP aerial imagery](https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer)
@@ -123,6 +131,7 @@ node work/driving-test.cjs
 node work/canyon-test.cjs
 node work/structure-test.cjs
 node work/imagery-test.cjs
+node work/johnstown-test.cjs
 ```
 
 Edit the source template in `outputs/South-Rim.html` and the modules in `work/`. The build regenerates `rim/dist/index.html`, `outputs/South-Rim-LOD-Fixed.html` and `work/check3.js`. The Node tests mock WebGL. Check graphics changes in a browser as well.

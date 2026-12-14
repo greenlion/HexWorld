@@ -14,3 +14,12 @@ node work/region-test.cjs
 ```
 
 The viewer rasterizes the geometry at one-metre hex centres. Widths use numeric width tags, lane counts or class defaults. Building heights use the height tag, then 3.3 metres per mapped storey, then a type-based estimate. Floors use the median sampled outline elevation. Windows, roofs, rail ties, bridge clearance, parapets and surface treatments are generated. Bridge endpoints follow the DEM. Each railway way in this extract has a 1,435 mm gauge tag. Intermittent streams appear as dry washes. The Data panel and Explore inspector explain the estimates and link to the source.
+
+## Point Stadium, Johnstown, Pennsylvania
+
+`point-stadium.json` contains WGS84 longitude/latitude rings from the
+[venue](https://www.openstreetmap.org/way/227726015) and
+[playing field](https://www.openstreetmap.org/way/227726069).
+© OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The stand layout and field markings are generated approximations informed
+by USGS/USDA NAIP aerial imagery.

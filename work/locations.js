@@ -6,7 +6,8 @@ const places=[
  ['Mount Fuji',35.3606,138.7274],
  ['Matterhorn',45.9763,7.6586],
  ['Table Mountain',-33.9628,18.4098],
- ['Yosemite Valley',37.7456,-119.5936]
+ ['Yosemite Valley',37.7456,-119.5936],
+ ['Point Stadium',40.3278,-78.92475]
 ];
 const [,rimLat,rimLon]=places[0],rimLimits={west:-4680,east:1000,north:-1000,south:2250};
 function parsePoint(a,b){

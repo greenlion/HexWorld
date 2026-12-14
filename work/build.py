@@ -23,7 +23,7 @@ s=s.replace('</style>','''body:not(.flat) :is(#map,#pin,header,aside,nav,#tip,#r
 </div><div id="focus">+</div>
 <div class="ui" id="note3"></div><div class="ui" id="actions"><button id="fly3">Fly</button><button class="mode on">Explore</button><button class="mode">Dig</button><button class="mode">Build</button><select id="size3" aria-label="Brush radius"><option value="0">1 hex</option><option value="1">1 m radius</option><option value="3">3 m radius</option><option value="6">6 m radius</option></select><button id="back3">↶ Undo</button></div></div>
 <button id="return3">Enter 3D</button>''')
-s=s.replace("window.onresize=resize;resize();load()",Path('work/survey.js').read_text()+Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// BUILDINGS',Path('work/structures.js').read_text()+Path('work/architecture.js').read_text()).replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
+s=s.replace("window.onresize=resize;resize();load()",Path('work/survey.js').read_text()+Path('work/driving.js').read_text()+Path('work/engine.js').read_text().replace('// BUILDINGS',Path('work/ballpark.js').read_text()+Path('work/structures.js').read_text()+Path('work/architecture.js').read_text()).replace('// CAR CONTROLS',Path('work/car.js').read_text())+"""
 features();
 window.onresize=resize;resize();
 previewTerrain=!atRim;
@@ -42,8 +42,9 @@ s=s.replace('Canyon overlook','Canyon panorama')
 # Replace the legacy online-only canvas overlay with the bundled OSM geometry.
 items=json.loads(Path('data/south-rim-osm.json').read_text())
 extract=json.dumps(items, separators=(',', ':')).replace('<',r'\u003c')
+stadium=Path('work/stadium.js').read_text().replace('POINT_STADIUM_WAYS',json.dumps(json.loads(Path('data/point-stadium.json').read_text()),separators=(',', ':')))
 features=Path('work/features.js').read_text().replace('OSM_EXTRACT',extract)
-s=s[:s.index('async function features()')]+features+'\n'+Path('work/water.js').read_text()+'\n'+Path('work/addresses.js').read_text()+'\n'+Path('work/vector.js').read_text()+'\n'+Path('work/roof-tiles.js').read_text()+'\n'+Path('work/imagery-buildings.js').read_text()+'\n'+Path('work/travel.js').read_text()+'\n'+s[s.index('function load()'):]
+s=s[:s.index('async function features()')]+features+'\n'+stadium+'\n'+Path('work/water.js').read_text()+'\n'+Path('work/addresses.js').read_text()+'\n'+Path('work/vector.js').read_text()+'\n'+Path('work/roof-tiles.js').read_text()+'\n'+Path('work/us-buildings.js').read_text()+'\n'+Path('work/imagery-buildings.js').read_text()+'\n'+Path('work/travel.js').read_text()+'\n'+s[s.index('function load()'):]
 s=s.replace(',!osm&&features',',!atRim&&!mapComplete&&globalFeatures,!area.waterReady&&loadWater').replace("osm?'OSM'", "osm?'OpenStreetMap · South Rim'")
 s=s.replace(" Trees are estimated.", " OpenStreetMap provides footprints and routes. Heights without tags, widths without tags, foundations, windows, roofs and bridge clearances are estimated. Intermittent streams appear as dry washes. Tunnels are omitted. Click in Explore to inspect the crosshair or tap a map hex. Trees are estimated.")
 s=s.replace('<b>Map layers</b>', '<b>Map layers</b><p>South Rim · OpenStreetMap extract · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank">ODbL 1.0</a></p>')
@@ -55,18 +56,20 @@ view=view.replace('abs(y+row)>1000?top-70:','').replace('j*100+i','j*512+i').rep
 view=view.replace('rgb=photo&&photo(x,y)','rgb=photo&&max(abs(x),abs(y))<=1000&&photo(x,y)')
 a1,b1=view.index(' let code=osm?'),view.index(' if(Y>H')
 view=view[:a1]+""" let code=mappedAt(x,y);
- if(code?.height)h=code.floor;
+ if(code?.height||code?.kind==='stadium')h=code.floor;
  if(code?.wet)h=waterLevel(code,x,y);
  let building=code?.height?mappedRoofTop(code,x,y)-h:0,roof=building+edit>0&&building>0,top=h+building+edit,Y=sy(y,top);
 """+view[b1:]
 view=view[:view.index('code===1?')]+"code?.bridge?'#c3ad8a':code?code.color:"+view[view.index("rgb?'rgb("):]
-view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);drawJourney(sx,sy);inspectMap(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
+view=view.replace(" let pin=$('pin');"," localImagery(cx,cy);drawNetwork(sx,sy);planOutlines(sx,sy);drawJourney(sx,sy);inspectMap(sx,sy);\n drawAddresses($('roofs2'),(x,h,y)=>[sx(x),sy(y,h),(x-cx)**2+(y-cy)**2]);\n let pin=$('pin');")
 view=view.replace('origin=wideHeight(0,0)','origin=rimElevation').replace('let cliff=h<origin-32','let canyon=canyonCell(x,y),cliff=canyon&&h<origin-32')
 view=view.replace(' if(cliff&&!rgb',""" if(!canyon&&!code&&!changed){
    green=canGrow(h)&&sin(x/78)+sin(y/71)+rand>-.2;
    col=canGrow(h)?(green?'#576e42':'#888953'):'rgb('+(115+shade)+','+(113+shade)+','+(109+shade)+')'
  }else if(cliff&&!rgb""")
 view=view.replace('!changed&&green&&rand','!changed&&!cliff&&green&&rand')
+view=view.replace(' if(!canyon&&!code&&!changed){', ''' if(code?.kind==='stadium'&&!changed)col='rgb('+stadiumSurface(code,x,y).map(v=>round(255*v)).join(',')+')';
+ if(!canyon&&!code&&!changed){''')
 s=s[:a]+view+s[b:]
 s=s.replace('cx=clamp(a+(x-e.clientX)/z,-1000,1000);cy=clamp(b+(y-e.clientY)/z/pitch,-1000,1000)', 'cx=a+(x-e.clientX)/z;cy=b+(y-e.clientY)/z/pitch')
 s=s.replace('drag=null;if(moved)return;', 'drag=null;if(moved){followPosition(cx,cy);return}')
@@ -105,6 +108,7 @@ s=s.replace(" $('undo').disabled", """ if(!area.rim){
  $('credits').hidden=area.rim&&!area.water;
  if(atRim&&$('file').parentElement)$('file').parentElement.hidden=!area.rim;
  requestImageryBuildings();
+ if(buildingJob?.center===area&&buildingJob.message.startsWith('Checking'))$('source').textContent+=' · Loading buildings';
  $('layers').textContent+=imageryBuildingStatus();
  $('undo').disabled""")
 s=s[:s.index("for(let job of jobs)",s.index("function load(){"))]+"beginLoads(jobs)}"+s[s.index("\n",s.index("function load(){")):]
@@ -116,7 +120,7 @@ s=s.replace("$('retry').onclick=load", "$('retry').onclick=()=>area.rim?load():f
 s=s.replace('<canvas id="map"></canvas>', '<canvas id="map"></canvas><div class="roofLabels" id="roofs2"></div>')
 s=s.replace('<b>Map layers</b>', '''<b>Map layers</b><p><label><input type="checkbox" id="addresses" checked> Show building addresses</label></p>
 <p><label><input type="checkbox" id="imageryBuildings" checked> Use imagery-derived buildings</label></p>
-<p>Supplemental footprints from <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps and contributors</a>. Aerial imagery from USDA and <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener">USGS The National Map</a>. Imagery-based outlines and roof forms are estimates.</p>
+<p>Supplemental footprints from <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps and contributors</a> and <a href="https://gis-fema.hub.arcgis.com/pages/usa-structures" target="_blank" rel="noopener">FEMA/ORNL USA Structures</a>. Aerial imagery from USDA and <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener">USGS The National Map</a>. Imagery-based outlines and roof forms are estimates.</p>
 <p>Labels use mapped addresses. Global tiles supply house numbers only. Unmatched buildings stay unlabeled. Move closer to see overlapping labels.</p>''')
 s=s.replace('setupLocations();resize();', '''setupLocations();resize();
 $('addresses').onchange=()=>{schedule();window.redrawLabels?.()};''')

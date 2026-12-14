@@ -106,16 +106,25 @@ function decodeBuildings(bytes,tx,ty){
  });
  return result
 }
+// Cover the full 1 km camera square through the 800 m travel threshold.
+const footprintRadius=1850;
 async function supplementalFootprints(cx,cz){
+ const [global,us]=await Promise.allSettled([
+   overtureFootprints(cx,cz),usFootprints(cx,cz,footprintRadius)
+ ]);
+ return {items:[...(global.value?.items||[]),...(us.value?.items||[])],
+   missing:(global.value?.missing??1)+(us.value?.missing??1)}
+}
+async function overtureFootprints(cx,cz){
  const lat0=lat-cz/my;
- if(abs(lat0)>80)return {items:[],missing:1};
+ if(typeof DecompressionStream==='undefined'||abs(lat0)>80)return {items:[],missing:1};
  const i=x=>floor((lon+x/mx+180)*16384/360);
  const j=z=>floor((1-Math.asinh(Math.tan((lat-z/my)*Math.PI/180))/Math.PI)*8192);
- const jobs=[],items=[],seen=new Set(),radius=1050;
+ const jobs=[],items=[],seen=new Set(),radius=footprintRadius;
  for(let x=i(cx-radius);x<=i(cx+radius);x++)for(let y=j(cz-radius);y<=j(cz+radius);y++)jobs.push([x,y]);
  jobs.sort((a,b)=>Math.hypot(a[0]-i(cx),a[1]-j(cz))-Math.hypot(b[0]-i(cx),b[1]-j(cz)));
- let missing=max(0,jobs.length-12);
- jobs.splice(12);
+ let missing=max(0,jobs.length-16);
+ jobs.splice(16);
  const index=await buildingIndex();
  async function worker(){
    while(jobs.length){
@@ -142,7 +151,7 @@ function missingFootprints(base,candidates){
    const {west,east,north,south}=f.extent;
    if(east-west>180||south-north>180||!Number.isFinite(east-west+south-north))continue;
    const cells=[];
-   let conflict=false;
+   let conflict=false,fringe=0;
    for(let j=ceil(north/hexRow);j*hexRow<=south&&!conflict;j++){
      const z=j*hexRow,shift=(j&1)*.5,xs=[];
      for(const ring of f.rings)for(let k=1;k<ring.length;k++){
@@ -152,11 +161,18 @@ function missingFootprints(base,candidates){
      xs.sort((a,b)=>a-b);
      for(let k=1;k<xs.length;k+=2)for(let i=ceil(xs[k-1]-shift);i+shift<xs[k];i++){
        const key=j*67108864+i;
-       if(occupied.has(key)||base?.at(i,j)||base?.decks.has(j*16384+i)){conflict=true;break}
+       const prior=base?.at(i,j);
+       // A driveway or path may touch an eave. Preserve those mapped
+       // cells but keep the rest of the footprint if the overlap is small.
+       if(occupied.has(key)||base?.decks.has(j*16384+i)){conflict=true;break}
+       if(prior){
+         if(prior.kind==='path'||prior.kind==='parking'||prior.tags?.highway==='service'){fringe++;continue}
+         conflict=true;break
+       }
        cells.push(key)
      }
    }
-   if(conflict||cells.length<12)continue;
+   if(conflict||cells.length<12||fringe>cells.length*.12)continue;
    for(const key of cells)occupied.add(key);
    accepted.push(f)
  }
@@ -232,14 +248,28 @@ function inferGable(f,sample){
 // map available so the user can always switch supplemental buildings off.
 const enhancedMaps=new WeakMap();
 let buildingJob;
+// Fetch supplemental data alongside map tiles instead of starting only
+// after the last water or elevation request has finished.
+const pendingOutlines=new WeakMap(),readyOutlines=new WeakMap();
+function prepareOutlines(center){
+ if(!$('imageryBuildings')?.checked||abs(lat-center.z/my)>80||pendingOutlines.has(center))return;
+ const x=center.rim?spawnX:center.x,z=center.rim?spawnZ:center.z;
+ const pending=Promise.allSettled([
+   supplementalFootprints(x,z),roofImagery(x,z).catch(()=>fallbackRoofTiles(x,z))
+ ]);
+ pendingOutlines.set(center,pending);
+ pending.then(result=>{
+   if(pendingOutlines.get(center)===pending)readyOutlines.set(center,result)
+ })
+}
 function imageryBuildingStatus(){
  const state=buildingJob;
  if(!state||state.center!==area)return '';
- return ' '+state.message+' Supplemental footprints are estimates from Overture Maps, including imagery-derived outlines. USGS/USDA aerial contrast can suggest nearby ridges in the contiguous US. Roof pitch and untagged heights are modeled.'
+ return ' '+state.message+' Supplemental footprints are from Overture Maps and US coverage from FEMA/ORNL. USGS/USDA aerial contrast can suggest nearby ridges in the contiguous US. Roof pitch and untagged heights are modeled.'
 }
-function requestImageryBuildings(){
+function requestImageryBuildings(previous){
  const control=$('imageryBuildings');
- if(!control||typeof control.checked!=='boolean'||typeof DecompressionStream==='undefined')return;
+ if(!control||typeof control.checked!=='boolean')return;
  control.onchange=()=>{
    buildingJob=null;update()
  };
@@ -249,34 +279,68 @@ function requestImageryBuildings(){
    buildingJob=null;return
  }
  if(restored){buildingJob=restored;return}
- if(loading||destination||abs(lat-area.z/my)>80)return;
+ if(destination||abs(lat-area.z/my)>80)return;
+ if(loading){
+   if(!area.rim)prepareOutlines(area);
+   return
+ }
  if(buildingJob?.center===area&&buildingJob.base===osm)return;
  const center=area,base=osm;
  const job=buildingJob={center,base,message:'Checking supplemental buildings…'};
  const x=center.rim?spawnX:center.x,z=center.rim?spawnZ:center.z;
- const aerial=roofImagery(x,z).catch(()=>fallbackRoofTiles(x,z));
- Promise.allSettled([supplementalFootprints(x,z),aerial]).then(([tiles,photo])=>{
-   if(job!==buildingJob||area!==center||osm!==base||!control.checked)return;
-   const extra=missingFootprints(base,tiles.value?.items||[]);
+ prepareOutlines(center);
+ const pending=pendingOutlines.get(center);
+ pendingOutlines.delete(center);
+ const ready=previous&&readyOutlines.get(center);
+ readyOutlines.delete(center);
+ // Footprints use world coordinates. Copy shared records because features()
+ // refits their elevations, and the South Rim map may still reference them.
+ const overlap=[];
+ if(previous&&(!ready||ready[0].status==='rejected'||ready[0].value.missing)){
+   for(const f of previous.items){
+     if(!f.origin||!f.height)continue;
+     const [a,b]=f.rings[0][0];
+     if(max(abs(a-x),abs(b-z))<=footprintRadius)overlap.push({...f})
+   }
+ }
+ let visible=base;
+ if(!ready&&overlap.length){
+   const retained=missingFootprints(base,overlap);
+   if(retained.length){
+     features([...(base?.items||[]),...retained],base?.points);
+     visible=osm;
+     enhancedMaps.set(visible,job)
+   }
+ }
+ function install([tiles,photo]){
+   if(job!==buildingJob||area!==center||osm!==visible||!control.checked)return;
+   const candidates=tiles.value?.items||[];
+   const extra=missingFootprints(base,tiles.value?.missing===0?candidates:[...candidates,...overlap]);
    let count=0,detected=0;
    const list=[...(base?.items||[]),...extra].map(f=>{
-     if(!f.height||abs(f.extent.west-x)>1100||abs(f.extent.north-z)>1100)return f;
+     if(!f.height||abs(f.extent.west-x)>footprintRadius||abs(f.extent.north-z)>footprintRadius)return f;
      const gable=inferGable(f,photo.value);
      if(!gable)return f;
      count++;if(gable.source==='aerial contrast estimate')detected++;
      return {...f,gable}
    });
-   job.message=(tiles.status==='rejected'?'Overture unavailable':extra.length+' additional Overture footprints'+(tiles.value.missing?' (partial coverage)':''))+' · '+count+' gables ('+detected+' suggested by aerial imagery).';
+   const us=extra.filter(f=>f.origin==='USA Structures').length;
+   job.message=(tiles.status==='rejected'?'Building data unavailable':extra.length+' additional footprints ('+(extra.length-us)+' Overture, '+us+' USA Structures)'+(tiles.value.missing?' · partial coverage':''))+' · '+count+' gables ('+detected+' suggested by aerial imagery).';
    if(count||extra.length){
      features(list,base?.points);
      enhancedMaps.set(osm,job)
    }
-   update()
- }).catch(error=>{
+   else osm=base;
+   if(!ready)update()
+ }
+ function failed(error){
    if(job!==buildingJob||area!==center)return;
    job.message='Supplemental buildings unavailable.';console.warn(error);
    $('layers').textContent+=' '+job.message
- })
+ }
+ if(ready){
+   try{install(ready)}catch(error){failed(error)}
+ }else pending.then(install).catch(failed)
 }
 
 function roofOffset(g,x,z){
