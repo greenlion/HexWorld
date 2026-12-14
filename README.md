@@ -144,3 +144,20 @@ capture replay covers terrain only. Check detailed structures in a WebGL 2
 browser.
 
 See [deployment instructions](deploy/README.md) for the read-only Nginx snapshot and [development notes](HANDOFF.md) for project history.
+
+## Afterlight
+
+Open `outputs/Afterlight.html` offline, choose **Afterlight** in the 3D viewer,
+or add `?game=afterlight` to the viewer URL. The game uses its own fictional
+world. No terrain, geographic targets or physical damage calculations enter a match.
+Drag the globe to rotate it. Switch to the 2D map to see all districts.
+The district menu also supports keyboard selection.
+
+Place four base tokens, then guard or contest one district per round. Each
+token has the same one-use shield. The computer randomly places its bases
+and secretly chooses between two announced districts each round. Three
+successful guards end the match in a ceasefire. Otherwise the lower loss
+total wins after eight rounds. Reloading starts a new match.
+
+Run `node work/afterlight-test.cjs` to test the rules. The Python build
+generates both the standalone and integrated versions from `work/afterlight*`.

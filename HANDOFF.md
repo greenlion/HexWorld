@@ -2,6 +2,8 @@
 
 This is a project summary, not a verbatim chat transcript.
 
+See [the Afterlight handover](HANDOVER.md) for the fictional strategy game, launch options, rules and tests.
+
 ## What Justin wants
 
 Build a browser-based, destructible 3D environment based on real Earth data. Justin initially suggested octagons, then chose hexagonal prisms. Center the first map on the South Rim Grand Canyon Visitor Center at approximately 36.0592 N, 112.1093 W. Preserve the 2D editor as a map and prioritize first-person 3D and distant views. Use ASTER DEM and interpolate to 1 m, derive materials from imagery and terrain, place trees from public data and model OpenStreetMap buildings, roads, railways and waterways. The goal includes original game-style partial structural collapse. Justin expected a database for elevation and asked about PostGIS. No database deployment target was selected.

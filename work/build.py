@@ -136,6 +136,28 @@ s=s.replace('</style>', '''body:not(.flat) #surveyPanel,.flat:has(#surveyPanel:n
 #surveyClose{float:right;padding:3px 9px;font-size:19px}#surveyPanel p:last-child{color:#bdd0c9;margin-bottom:0}
 </style>''')
 s=s.replace('Show building addresses</label></p>', 'Show building addresses</label></p><p>Nearby floors, stairs, glass and supports are generated from footprints. Collapse uses simplified game physics. In Walk, drag to orbit the avatar. Dig removes material and Undo restores it.</p>')
+# Keep the fictional board separate from geographic coordinates and saved terrain.
+board=Path('work/afterlight.html').read_text()
+game=Path('work/afterlight-rules.js').read_text()+Path('work/afterlight.js').read_text()
+standalone=board.replace('href="?"','href="South-Rim-LOD-Fixed.html"')
+Path('outputs/Afterlight.html').write_text(
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>Afterlight · Orra</title><body style="margin:0">'+standalone+
+    '<script>const root=document;\n'+game+'</script></body></html>')
+s=s.replace('<button id="layers3">Data</button>', '<button id="layers3">Data</button><button onclick="location.search=&quot;?game=afterlight&quot;">Afterlight</button>')
+s=s.replace('\nfeatures();\nwindow.onresize=resize;', "\nif(query?.get('game')!=='afterlight')features();\nwindow.onresize=resize;")
+start=s.rindex('window.onresize=resize;')+len('window.onresize=resize;')
+stop=s.index('</script>',start)
+s=s[:start]+"""
+if(query?.get('game')==='afterlight'){
+ window.onresize=null;
+ document.title='Afterlight · Orra';
+ document.body.replaceChildren();
+ const root=document.body.attachShadow({mode:'open'});
+ root.innerHTML="""+json.dumps(board)+""";
+"""+game+"""
+}else{
+"""+s[start:stop]+"\n}\n"+s[stop:]
 Path('rim/dist/index.html').write_text(s)
 Path('outputs/South-Rim-LOD-Fixed.html').write_text(s)
 Path('work/check3.js').write_text(s.split('<script>')[1].split('</script>')[0])
